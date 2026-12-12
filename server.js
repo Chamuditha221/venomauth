@@ -719,47 +719,48 @@ app.post('/api/v1/auth/customer-login', authLimiter, async (req, res) => {
             return res.status(401).json({ success: false, error: 'Invalid customer username or password.' });
         }
 
-        if (matched.length > 1) {
-            return res.status(409).json({
-                success: false,
-                code: 'MULTIPLE_APPS',
-                error: 'Multiple applications match this username. Select your Application below.',
-                apps: matched.map(m => ({ id: m.app_id, app_name: m.app_name || `App #${m.app_id}` }))
-            });
-        }
-
-        const user = matched[0];
-        if (user.is_banned === 1) {
+        const primaryUser = (app_id ? matched[0] : matched.find(m => m.is_banned !== 1)) || matched[0];
+        if (primaryUser.is_banned === 1) {
             return res.status(403).json({ success: false, error: 'Account Banned. Access terminated.' });
         }
 
         clearFailedLogin(lockKey);
 
+        const appAccounts = matched
+            .filter(m => m.is_banned !== 1)
+            .map(m => ({ uid: m.id, app_id: m.app_id }));
+
         const token = jwt.sign(
-            { id: user.id, username: user.username, role: user.role, tv: user.token_version || 1 },
+            {
+                id: primaryUser.id,
+                username: primaryUser.username,
+                role: primaryUser.role,
+                tv: primaryUser.token_version || 1,
+                app_accounts: appAccounts
+            },
             JWT_SECRET,
             { algorithm: 'HS256', expiresIn: '12h' }
         );
 
-        await addAuditLog('CUSTOMER_PORTAL_LOGIN', `Customer '${user.username}' logged into EXE Control Panel (App #${user.app_id})`, user.username);
+        await addAuditLog('CUSTOMER_PORTAL_LOGIN', `Customer '${primaryUser.username}' logged into EXE Control Panel (App #${primaryUser.app_id})`, primaryUser.username);
 
         res.json({
             success: true,
             token,
             user: {
-                id: user.id,
-                username: user.username,
-                role: user.role,
-                app_id: user.app_id,
-                app_name: user.app_name || `App #${user.app_id}`,
-                app_version: user.app_version || '1.0.0',
-                maintenance_mode: user.maintenance_mode || 0,
-                hwid: user.hwid,
-                hwid_enabled: user.hwid_enabled,
-                sub_expires_at: user.sub_expires_at,
-                credits: user.credits,
-                due_lkr: user.due_lkr || 0,
-                is_banned: user.is_banned
+                id: primaryUser.id,
+                username: primaryUser.username,
+                role: primaryUser.role,
+                app_id: primaryUser.app_id,
+                app_name: primaryUser.app_name || `App #${primaryUser.app_id}`,
+                app_version: primaryUser.app_version || '1.0.0',
+                maintenance_mode: primaryUser.maintenance_mode || 0,
+                hwid: primaryUser.hwid,
+                hwid_enabled: primaryUser.hwid_enabled,
+                sub_expires_at: primaryUser.sub_expires_at,
+                credits: primaryUser.credits,
+                due_lkr: primaryUser.due_lkr || 0,
+                is_banned: primaryUser.is_banned
             }
         });
     } catch (err) {
@@ -1031,6 +1032,69 @@ app.delete('/api/v1/apps/:id', authenticateToken, async (req, res) => {
 // 2B. DYNAMIC REMOTE EXE FUNCTION CONTROLLER
 // ==========================================
 
+function parseUtcMs(tsVal) {
+    if (!tsVal) return 0;
+    const s = String(tsVal).trim();
+    if (!s) return 0;
+    if (/[zZ]|[+-]\d{2}:?\d{2}$/.test(s)) {
+        const ms = Date.parse(s);
+        return isNaN(ms) ? 0 : ms;
+    }
+    const iso = s.includes('T') ? `${s}Z` : `${s.replace(' ', 'T')}Z`;
+    const ms = Date.parse(iso);
+    return isNaN(ms) ? 0 : ms;
+}
+
+async function getCustomerExeOnlineStatus(userId, appId) {
+    const sess = await dbGet(
+        `SELECT session_token, last_seen FROM client_sessions WHERE user_id = ? AND app_id = ? ORDER BY last_seen DESC LIMIT 1`,
+        [userId, appId]
+    );
+    if (!sess) return false;
+    const lastMs = parseUtcMs(sess.last_seen);
+    const alive = lastMs > 0 && (Date.now() - lastMs) <= 25 * 1000;
+    if (!alive) {
+        await dbRun(`DELETE FROM client_sessions WHERE user_id = ? AND app_id = ?`, [userId, appId]);
+        await dbRun(`DELETE FROM user_features WHERE user_id = ? AND app_id = ?`, [userId, appId]);
+    }
+    return alive;
+}
+
+async function resolveCustomerAccountContext(reqUser, requestedAppId = null) {
+    const primary = await dbGet(`SELECT id, username, role, app_id, sub_expires_at, hwid, hwid_enabled FROM users WHERE id = ?`, [reqUser.id]);
+    if (!primary) return null;
+
+    let accounts = Array.isArray(reqUser.app_accounts) && reqUser.app_accounts.length > 0
+        ? reqUser.app_accounts
+        : [{ uid: primary.id, app_id: primary.app_id }];
+
+    // Deduplicate and verify each account belongs to the same authenticated username
+    const verified = [];
+    const seenAppIds = new Set();
+    for (const acc of accounts) {
+        const uid = parseInt(acc.uid, 10);
+        const aid = parseInt(acc.app_id, 10);
+        if (!uid || !aid || seenAppIds.has(aid)) continue;
+        const row = await dbGet(
+            `SELECT u.id, u.username, u.app_id, u.is_banned, u.sub_expires_at, u.hwid, u.hwid_enabled,
+                    a.app_name, a.version, a.maintenance_mode
+             FROM users u
+             INNER JOIN apps a ON u.app_id = a.id
+             WHERE u.id = ? AND u.app_id = ? AND LOWER(u.username) = LOWER(?)`,
+            [uid, aid, primary.username]
+        );
+        if (row && row.is_banned !== 1) {
+            seenAppIds.add(aid);
+            verified.push(row);
+        }
+    }
+    if (verified.length === 0) return null;
+
+    const reqAid = requestedAppId ? parseInt(requestedAppId, 10) : null;
+    const active = (reqAid && verified.find(v => v.app_id === reqAid)) || verified[0];
+    return { primary, accounts: verified, active };
+}
+
 async function getAppFeaturesPayload(appId, userId = null) {
     const rows = await dbAll(
         `SELECT feature_key, feature_type, feature_value, user_controllable FROM app_features WHERE app_id = ? ORDER BY feature_key ASC`,
@@ -1054,18 +1118,17 @@ async function getAppFeaturesPayload(appId, userId = null) {
         const canUserControl = row.user_controllable !== 0;
 
         if (canUserControl && userId) {
-            if (userMap.has(row.feature_key)) {
-                const userVal = userMap.get(row.feature_key);
-                if (row.feature_type === 'boolean') {
-                    // If Developer globally disabled a boolean feature, it acts as a master kill-switch
-                    const appEnabled = row.feature_value === 'true' || row.feature_value === '1';
-                    effectiveVal = appEnabled ? userVal : 'false';
-                } else {
-                    effectiveVal = userVal;
-                }
-            } else if (row.feature_type === 'boolean') {
-                // Customer boolean controls default to OFF until enabled in EXE or Portal
-                effectiveVal = 'false';
+            const appEnabled = row.feature_value !== 'false' && row.feature_value !== '0';
+            if (row.feature_type === 'boolean') {
+                effectiveVal = userMap.has(row.feature_key)
+                    ? (appEnabled ? userMap.get(row.feature_key) : 'false')
+                    : 'false';
+            } else if (row.feature_type === 'action') {
+                effectiveVal = appEnabled
+                    ? (userMap.has(row.feature_key) ? userMap.get(row.feature_key) : 'idle')
+                    : 'disabled';
+            } else if (userMap.has(row.feature_key)) {
+                effectiveVal = userMap.get(row.feature_key);
             }
         }
 
@@ -1117,10 +1180,10 @@ app.post('/api/v1/apps/:id/features', authenticateToken, async (req, res) => {
             return res.status(400).json({ success: false, error: 'Feature key must be 1-64 chars (letters, numbers, _, ., -).' });
         }
 
-        const cleanType = ['boolean', 'number', 'string'].includes(feature_type) ? feature_type : 'boolean';
+        const cleanType = ['boolean', 'number', 'string', 'action'].includes(feature_type) ? feature_type : 'boolean';
         let cleanValue = String(feature_value ?? 'true').trim();
-        if (cleanType === 'boolean') {
-            cleanValue = (cleanValue === 'true' || cleanValue === '1' || cleanValue === 'on') ? 'true' : 'false';
+        if (cleanType === 'boolean' || cleanType === 'action') {
+            cleanValue = (cleanValue === 'false' || cleanValue === '0' || cleanValue === 'off') ? 'false' : 'true';
         } else if (cleanType === 'number') {
             if (isNaN(Number(cleanValue)) || cleanValue === '') {
                 return res.status(400).json({ success: false, error: 'Invalid numeric value.' });
@@ -1161,8 +1224,8 @@ app.patch('/api/v1/apps/:id/features/:featureId/toggle', authenticateToken, asyn
 
         const feat = await dbGet(`SELECT * FROM app_features WHERE id = ? AND app_id = ?`, [featureId, appId]);
         if (!feat) return res.status(404).json({ success: false, error: 'Feature not found.' });
-        if (feat.feature_type !== 'boolean') {
-            return res.status(400).json({ success: false, error: 'Only boolean toggle features can be switched ON/OFF.' });
+        if (feat.feature_type !== 'boolean' && feat.feature_type !== 'action') {
+            return res.status(400).json({ success: false, error: 'Only boolean and action features can be enabled/disabled.' });
         }
 
         const nextVal = feat.feature_value === 'true' ? 'false' : 'true';
@@ -1229,36 +1292,64 @@ app.delete('/api/v1/apps/:id/features/:featureId', authenticateToken, async (req
 
 app.get('/api/v1/customer/features', authenticateToken, async (req, res) => {
     try {
-        const user = await dbGet(`SELECT id, username, role, app_id, sub_expires_at, hwid, hwid_enabled FROM users WHERE id = ?`, [req.user.id]);
-        if (!user) return res.status(404).json({ success: false, error: 'User not found.' });
+        const ctx = await resolveCustomerAccountContext(req.user, req.query.app_id);
+        if (!ctx) return res.status(404).json({ success: false, error: 'Customer account not found.' });
 
-        const appObj = await dbGet(`SELECT id, app_name, version, maintenance_mode FROM apps WHERE id = ?`, [user.app_id]);
-        if (!appObj) return res.status(404).json({ success: false, error: 'Assigned application not found.' });
+        const targetAcc = ctx.active;
+        const appObj = {
+            id: targetAcc.app_id,
+            app_name: targetAcc.app_name,
+            version: targetAcc.version,
+            maintenance_mode: targetAcc.maintenance_mode
+        };
 
-        const appRows = await dbAll(`SELECT * FROM app_features WHERE app_id = ? ORDER BY feature_key ASC`, [appObj.id]);
-        const userRows = await dbAll(`SELECT feature_key, feature_value FROM user_features WHERE user_id = ? AND app_id = ?`, [user.id, appObj.id]);
+        const appsSummary = [];
+        for (const acc of ctx.accounts) {
+            const online = await getCustomerExeOnlineStatus(acc.id, acc.app_id);
+            appsSummary.push({
+                id: acc.app_id,
+                app_name: acc.app_name || `App #${acc.app_id}`,
+                version: acc.version || '1.0.0',
+                maintenance_mode: acc.maintenance_mode || 0,
+                exe_online: online,
+                selected: acc.app_id === targetAcc.app_id
+            });
+        }
+
+        const activeSummary = appsSummary.find(a => a.id === targetAcc.app_id);
+        const exeOnline = activeSummary ? activeSummary.exe_online : false;
+
+        const appRows = await dbAll(`SELECT * FROM app_features WHERE app_id = ? ORDER BY feature_key ASC`, [targetAcc.app_id]);
+        const userRows = await dbAll(
+            `SELECT feature_key, feature_value FROM user_features WHERE user_id = ? AND app_id = ?`,
+            [targetAcc.id, targetAcc.app_id]
+        );
         const userMap = new Map(userRows.map(r => [r.feature_key, r.feature_value]));
 
         const features = appRows.map(row => {
-            const appEnabled = row.feature_type === 'boolean' ? (row.feature_value === 'true' || row.feature_value === '1') : true;
+            const appEnabled = (row.feature_type === 'boolean' || row.feature_type === 'action')
+                ? (row.feature_value === 'true' || row.feature_value === '1')
+                : true;
             const userControllable = row.user_controllable !== 0;
             let effectiveValue = row.feature_value;
 
             if (userControllable) {
-                if (userMap.has(row.feature_key)) {
-                    if (row.feature_type === 'boolean') {
-                        effectiveValue = appEnabled ? userMap.get(row.feature_key) : 'false';
-                    } else {
-                        effectiveValue = userMap.get(row.feature_key);
-                    }
-                } else if (row.feature_type === 'boolean') {
-                    // Customer EXE toggles always start OFF until activated in EXE or Web Portal
-                    effectiveValue = 'false';
+                if (row.feature_type === 'boolean') {
+                    effectiveValue = userMap.has(row.feature_key)
+                        ? (appEnabled ? userMap.get(row.feature_key) : 'false')
+                        : 'false';
+                } else if (row.feature_type === 'action') {
+                    effectiveValue = appEnabled
+                        ? (userMap.has(row.feature_key) ? userMap.get(row.feature_key) : 'idle')
+                        : 'disabled';
+                } else if (userMap.has(row.feature_key)) {
+                    effectiveValue = userMap.get(row.feature_key);
                 }
             }
 
             return {
                 id: row.id,
+                app_id: targetAcc.app_id,
                 feature_key: row.feature_key,
                 feature_type: row.feature_type,
                 app_value: row.feature_value,
@@ -1272,6 +1363,8 @@ app.get('/api/v1/customer/features', authenticateToken, async (req, res) => {
         res.json({
             success: true,
             app: appObj,
+            exe_online: exeOnline,
+            apps: appsSummary,
             features
         });
     } catch (err) {
@@ -1281,15 +1374,25 @@ app.get('/api/v1/customer/features', authenticateToken, async (req, res) => {
 
 app.post('/api/v1/customer/features', authenticateToken, async (req, res) => {
     try {
-        const { feature_key, feature_value } = req.body;
+        const { feature_key, feature_value, app_id } = req.body;
         const cleanKey = String(feature_key || '').trim();
         if (!cleanKey) return res.status(400).json({ success: false, error: 'Feature key required.' });
 
-        const user = await dbGet(`SELECT id, username, app_id, sub_expires_at FROM users WHERE id = ?`, [req.user.id]);
-        if (!user) return res.status(404).json({ success: false, error: 'User not found.' });
+        const ctx = await resolveCustomerAccountContext(req.user, app_id);
+        if (!ctx) return res.status(404).json({ success: false, error: 'Customer account not found.' });
+        const targetAcc = ctx.active;
 
-        const appFeat = await dbGet(`SELECT * FROM app_features WHERE app_id = ? AND feature_key = ?`, [user.app_id, cleanKey]);
-        if (!appFeat) return res.status(404).json({ success: false, error: 'Feature not found for your application.' });
+        const exeOnline = await getCustomerExeOnlineStatus(targetAcc.id, targetAcc.app_id);
+        if (!exeOnline) {
+            return res.status(409).json({
+                success: false,
+                code: 'EXE_OFFLINE',
+                error: `Your '${targetAcc.app_name}' PC EXE panel is OFFLINE. Open the EXE and log in first.`
+            });
+        }
+
+        const appFeat = await dbGet(`SELECT * FROM app_features WHERE app_id = ? AND feature_key = ?`, [targetAcc.app_id, cleanKey]);
+        if (!appFeat) return res.status(404).json({ success: false, error: 'Feature not found for this application.' });
         if (appFeat.user_controllable === 0) {
             return res.status(403).json({ success: false, error: 'This feature is locked by the Developer and cannot be changed.' });
         }
@@ -1301,6 +1404,12 @@ app.post('/api/v1/customer/features', authenticateToken, async (req, res) => {
                 return res.status(403).json({ success: false, error: 'This function is currently disabled globally by the Developer.' });
             }
             cleanVal = (cleanVal === 'true' || cleanVal === '1' || cleanVal === 'on') ? 'true' : 'false';
+        } else if (appFeat.feature_type === 'action') {
+            const appEnabled = appFeat.feature_value !== 'false' && appFeat.feature_value !== '0';
+            if (!appEnabled) {
+                return res.status(403).json({ success: false, error: 'This Load button is currently disabled globally by the Developer.' });
+            }
+            cleanVal = cleanVal ? cleanVal.slice(0, 64) : `trigger:${Date.now()}`;
         } else if (appFeat.feature_type === 'number') {
             if (cleanVal === '' || isNaN(Number(cleanVal))) {
                 return res.status(400).json({ success: false, error: 'Invalid numeric value.' });
@@ -1315,11 +1424,17 @@ app.post('/api/v1/customer/features', authenticateToken, async (req, res) => {
              ON CONFLICT(user_id, app_id, feature_key) DO UPDATE SET
                 feature_value = excluded.feature_value,
                 updated_at = CURRENT_TIMESTAMP`,
-            [user.id, user.app_id, cleanKey, cleanVal]
+            [targetAcc.id, targetAcc.app_id, cleanKey, cleanVal]
         );
 
-        await addAuditLog('CUSTOMER_EXE_CONTROL', `Customer '${user.username}' set '${cleanKey}=${cleanVal}' on App #${user.app_id}`, user.username);
-        res.json({ success: true, feature_key: cleanKey, feature_value: cleanVal, message: `Updated '${cleanKey}' on your EXE!` });
+        await addAuditLog('CUSTOMER_EXE_CONTROL', `Customer '${targetAcc.username}' set '${cleanKey}=${cleanVal}' on App '${targetAcc.app_name}' (#${targetAcc.app_id})`, targetAcc.username);
+        res.json({
+            success: true,
+            app_id: targetAcc.app_id,
+            feature_key: cleanKey,
+            feature_value: cleanVal,
+            message: appFeat.feature_type === 'action' ? `Triggered '${cleanKey}' on your EXE!` : `Updated '${cleanKey}' on your EXE!`
+        });
     } catch (err) {
         res.status(500).json({ success: false, error: 'Failed to update EXE control.' });
     }
@@ -1662,8 +1777,9 @@ async function autoSyncAppFeatures(appId, appName, incomingFeatures) {
             fKey = item.trim();
         } else if (item && typeof item === 'object') {
             fKey = String(item.key || item.feature_key || '').trim();
-            fType = ['boolean', 'number', 'string'].includes(item.type || item.feature_type) ? (item.type || item.feature_type) : 'boolean';
-            if (fType === 'boolean') {
+            const reqType = item.type || item.feature_type;
+            fType = ['boolean', 'number', 'string', 'action'].includes(reqType) ? reqType : 'boolean';
+            if (fType === 'boolean' || fType === 'action') {
                 const rawVal = String(item.value ?? item.default ?? 'true').trim().toLowerCase();
                 fVal = (rawVal === 'false' || rawVal === '0') ? 'false' : 'true';
             } else if (fType === 'number') {
@@ -1686,6 +1802,12 @@ async function autoSyncAppFeatures(appId, appName, incomingFeatures) {
         if (insRes && insRes.changes > 0) {
             currentCount += 1;
             autoAdded += 1;
+        } else if (fType === 'action') {
+            await dbRun(
+                `UPDATE app_features SET feature_type = 'action', description = ?, updated_at = CURRENT_TIMESTAMP
+                 WHERE app_id = ? AND feature_key = ? AND feature_type != 'action'`,
+                [fDesc, appId, fKey]
+            );
         }
     }
 
@@ -1903,9 +2025,12 @@ app.post('/api/v1/client/validate', clientValidateLimiter, async (req, res) => {
         }
 
         const sessionToken = crypto.randomBytes(24).toString('hex');
+        const utcNowIso = new Date().toISOString();
+        await dbRun(`DELETE FROM client_sessions WHERE user_id = ? AND app_id = ?`, [user.id, appObj.id]);
+        await dbRun(`DELETE FROM user_features WHERE user_id = ? AND app_id = ?`, [user.id, appObj.id]);
         await dbRun(
-            `INSERT INTO client_sessions (session_token, user_id, app_id, hwid) VALUES (?, ?, ?, ?)`,
-            [sessionToken, user.id, appObj.id, cleanHwid]
+            `INSERT INTO client_sessions (session_token, user_id, app_id, hwid, created_at, last_seen) VALUES (?, ?, ?, ?, ?, ?)`,
+            [sessionToken, user.id, appObj.id, cleanHwid, utcNowIso, utcNowIso]
         );
 
         // Auto-register EXE functions sent by authenticated loader (never overwrites existing portal settings!)
@@ -2019,7 +2144,7 @@ app.post('/api/v1/client/heartbeat', clientValidateLimiter, async (req, res) => 
             return sendSignedErr(403, 'HWID_MISMATCH', 'Session HWID mismatch.');
         }
 
-        await dbRun(`UPDATE client_sessions SET last_seen = CURRENT_TIMESTAMP WHERE session_token = ?`, [cleanSession]);
+        await dbRun(`UPDATE client_sessions SET last_seen = ? WHERE session_token = ?`, [new Date().toISOString(), cleanSession]);
 
         const { featuresObj, featuresCanonical } = await getAppFeaturesPayload(appObj.id, user.id);
         const sigPayload = `true|HEARTBEAT_OK|${user.username}|${hwid}|${user.sub_expires_at}|${appObj.version}|${cleanSession}|${resNonce}|${resTimestamp}|${featuresCanonical}`;
@@ -2107,11 +2232,17 @@ app.post('/api/v1/client/toggle-feature', clientValidateLimiter, async (req, res
         if (!appFeat || appFeat.user_controllable === 0) {
             return res.status(403).json({ success: false, code: 'FEATURE_LOCKED', error: 'Feature locked by Developer.' });
         }
-        if (appFeat.feature_type === 'boolean' && appFeat.feature_value !== 'true' && appFeat.feature_value !== '1') {
+        if ((appFeat.feature_type === 'boolean' || appFeat.feature_type === 'action') && appFeat.feature_value !== 'true' && appFeat.feature_value !== '1') {
             return res.status(403).json({ success: false, code: 'FEATURE_DISABLED', error: 'Feature disabled globally by Developer.' });
         }
 
-        const cleanVal = (feature_value === true || String(feature_value).toLowerCase() === 'true' || String(feature_value) === '1') ? 'true' : 'false';
+        let cleanVal;
+        if (appFeat.feature_type === 'action') {
+            const rawStr = String(feature_value ?? '').trim();
+            cleanVal = rawStr ? rawStr.slice(0, 64) : 'loaded';
+        } else {
+            cleanVal = (feature_value === true || String(feature_value).toLowerCase() === 'true' || String(feature_value) === '1') ? 'true' : 'false';
+        }
         await dbRun(
             `INSERT INTO user_features (user_id, app_id, feature_key, feature_value, updated_at)
              VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
@@ -2125,7 +2256,7 @@ app.post('/api/v1/client/toggle-feature', clientValidateLimiter, async (req, res
         res.json({
             success: true,
             feature_key: cleanKey,
-            feature_value: cleanVal === 'true',
+            feature_value: appFeat.feature_type === 'action' ? cleanVal : (cleanVal === 'true'),
             features: featuresObj
         });
     } catch (err) {
@@ -2194,12 +2325,17 @@ app.post('/api/v1/client/sync-user-states', clientValidateLimiter, async (req, r
         for (const [rawKey, rawVal] of Object.entries(states).slice(0, 120)) {
             const cleanKey = String(rawKey || '').trim();
             const appFeat = allowedMap.get(cleanKey);
-            if (!appFeat || appFeat.user_controllable === 0 || appFeat.feature_type !== 'boolean') continue;
+            if (!appFeat || appFeat.user_controllable === 0) continue;
+            if (appFeat.feature_type !== 'boolean' && appFeat.feature_type !== 'action') continue;
 
             const appEnabled = appFeat.feature_value === 'true' || appFeat.feature_value === '1';
-            const cleanVal = (appEnabled && (rawVal === true || String(rawVal).toLowerCase() === 'true' || String(rawVal) === '1'))
-                ? 'true'
-                : 'false';
+            const isTrue = rawVal === true || String(rawVal).toLowerCase() === 'true' || String(rawVal) === '1' || String(rawVal).toLowerCase() === 'loaded';
+            let cleanVal;
+            if (appFeat.feature_type === 'action') {
+                cleanVal = appEnabled ? (isTrue ? 'loaded' : 'idle') : 'disabled';
+            } else {
+                cleanVal = (appEnabled && isTrue) ? 'true' : 'false';
+            }
 
             await dbRun(
                 `INSERT INTO user_features (user_id, app_id, feature_key, feature_value, updated_at)
@@ -2259,7 +2395,7 @@ app.post('/api/v1/client/logout', clientValidateLimiter, async (req, res) => {
         const session = await dbGet(`SELECT * FROM client_sessions WHERE session_token = ? AND app_id = ?`, [cleanSession, appObj.id]);
         if (session) {
             await dbRun(`DELETE FROM user_features WHERE user_id = ? AND app_id = ?`, [session.user_id, appObj.id]);
-            await dbRun(`DELETE FROM client_sessions WHERE session_token = ?`, [cleanSession]);
+            await dbRun(`DELETE FROM client_sessions WHERE user_id = ? AND app_id = ?`, [session.user_id, appObj.id]);
         }
         res.json({ success: true });
     } catch (err) {

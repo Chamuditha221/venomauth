@@ -1210,9 +1210,11 @@ function renderAppFeaturesTable(appId, features) {
 
     tbody.innerHTML = features.map(f => {
         const isBool = f.feature_type === 'boolean';
+        const isAction = f.feature_type === 'action';
+        const isToggleable = isBool || isAction;
         const isOn = f.feature_value === 'true' || f.feature_value === '1';
         const canUser = f.user_controllable !== 0;
-        const valueBadge = isBool
+        const valueBadge = isToggleable
             ? `<span class="badge ${isOn ? 'badge-success' : 'badge-danger'}">${isOn ? 'ENABLED (ON)' : 'DISABLED (OFF)'}</span>`
             : `<span class="key-code">${f.feature_value}</span>`;
         const ctrlBadge = `<span class="badge ${canUser ? 'badge-success' : 'badge-warning'}" style="margin-left:6px;">${canUser ? 'User Allowed' : 'Dev Locked'}</span>`;
@@ -1220,12 +1222,12 @@ function renderAppFeaturesTable(appId, features) {
         return `
             <tr>
                 <td><span class="key-code">${f.feature_key}</span></td>
-                <td><span class="badge" style="background: rgba(255, 36, 66, 0.12); color: #ff6b81; border: 1px solid rgba(255, 36, 66, 0.35); text-transform: uppercase;">${f.feature_type}</span>${ctrlBadge}</td>
+                <td><span class="badge" style="background: rgba(255, 36, 66, 0.12); color: #ff6b81; border: 1px solid rgba(255, 36, 66, 0.35); text-transform: uppercase;">${isAction ? 'LOAD ACTION' : f.feature_type}</span>${ctrlBadge}</td>
                 <td>${valueBadge}</td>
                 <td style="color: #cbd5e1;">${f.description || '—'}</td>
                 <td>
                     <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                        ${isBool ? `<button class="btn-cyber btn-secondary" onclick="toggleAppFeature(${appId}, ${f.id})" style="padding: 4px 10px; font-size: 11px; width: auto; color: ${isOn ? '#f59e0b' : 'var(--neon-green)'};">${isOn ? 'Turn OFF' : 'Turn ON'}</button>` : ''}
+                        ${isToggleable ? `<button class="btn-cyber btn-secondary" onclick="toggleAppFeature(${appId}, ${f.id})" style="padding: 4px 10px; font-size: 11px; width: auto; color: ${isOn ? '#f59e0b' : 'var(--neon-green)'};">${isOn ? 'Turn OFF' : 'Turn ON'}</button>` : ''}
                         <button class="btn-cyber btn-secondary" onclick="toggleFeatureUserControl(${appId}, ${f.id})" style="padding: 4px 10px; font-size: 11px; width: auto; color: ${canUser ? '#f59e0b' : 'var(--neon-green)'};">${canUser ? 'Lock User' : 'Allow User'}</button>
                         <button class="btn-cyber btn-secondary" onclick="deleteAppFeature(${appId}, ${f.id}, '${f.feature_key}')" style="padding: 4px 10px; font-size: 11px; width: auto; color: #ef4444;">Delete</button>
                     </div>
@@ -1256,14 +1258,28 @@ async function toggleFeatureUserControl(appId, featureId) {
 // ==========================================
 // CUSTOMER PERSONAL EXE CONTROL PANEL
 // ==========================================
+window.selectedCustomerAppId = window.selectedCustomerAppId || null;
+
+function selectCustomerApp(appId) {
+    window.selectedCustomerAppId = parseInt(appId, 10) || null;
+    loadCustomerFeatures();
+}
+
+function triggerCustomerLoadAction(featureKey) {
+    updateCustomerFeature(featureKey, `trigger:${Date.now()}`);
+}
+
 async function loadCustomerFeatures() {
     const grid = document.getElementById('customer-exe-features-grid');
     const appBadge = document.getElementById('cust-app-name-badge');
     const statusBadge = document.getElementById('cust-app-status-badge');
+    const hintText = document.getElementById('cust-app-hint-text');
+    const switcher = document.getElementById('cust-apps-switcher');
     if (!grid) return;
 
     try {
-        const res = await fetch(`${API_BASE}/customer/features`, {
+        const qs = window.selectedCustomerAppId ? `?app_id=${encodeURIComponent(window.selectedCustomerAppId)}` : '';
+        const res = await fetch(`${API_BASE}/customer/features${qs}`, {
             headers: { 'Authorization': `Bearer ${authToken}` }
         });
         const data = await res.json();
@@ -1272,28 +1288,89 @@ async function loadCustomerFeatures() {
             return;
         }
 
+        if (data.app && data.app.id) {
+            window.selectedCustomerAppId = data.app.id;
+        }
+
+        if (switcher && Array.isArray(data.apps)) {
+            switcher.innerHTML = data.apps.map(a => {
+                const isSelected = data.app && a.id === data.app.id;
+                const dotColor = a.exe_online ? '#10b981' : '#ef4444';
+                return `
+                    <button type="button" onclick="selectCustomerApp(${a.id})"
+                        class="btn-cyber ${isSelected ? '' : 'btn-secondary'}"
+                        style="width:auto; padding:7px 14px; font-size:12px; display:inline-flex; align-items:center; gap:7px; ${isSelected ? 'border:1px solid var(--neon-red);' : ''}">
+                        <span style="width:8px; height:8px; border-radius:50%; background:${dotColor}; display:inline-block;"></span>
+                        <span>${a.app_name}</span>
+                        <span style="font-size:10px; opacity:0.8;">(${a.exe_online ? 'ONLINE' : 'OFFLINE'})</span>
+                    </button>
+                `;
+            }).join('');
+        }
+
+        const exeOnline = Boolean(data.exe_online);
+        const maint = Boolean(data.app && data.app.maintenance_mode === 1);
+
         if (appBadge && data.app) {
             appBadge.innerText = `${data.app.app_name} (v${data.app.version})`;
         }
         if (statusBadge && data.app) {
-            const maint = data.app.maintenance_mode === 1;
-            statusBadge.className = `badge ${maint ? 'badge-warning' : 'badge-success'}`;
-            statusBadge.innerText = maint ? 'MAINTENANCE' : 'ONLINE';
+            if (maint) {
+                statusBadge.className = 'badge badge-warning';
+                statusBadge.innerText = 'MAINTENANCE';
+            } else if (exeOnline) {
+                statusBadge.className = 'badge badge-success';
+                statusBadge.innerText = 'EXE ONLINE';
+            } else {
+                statusBadge.className = 'badge badge-danger';
+                statusBadge.innerText = 'REMOTE OFFLINE';
+            }
+        }
+        if (hintText) {
+            hintText.innerText = exeOnline
+                ? 'PC EXE connected. Button states match your EXE and sync live.'
+                : 'PC EXE panel is closed/offline. Open your EXE and log in to control features.';
         }
 
         const features = data.features || [];
         if (features.length === 0) {
-            grid.innerHTML = `<p style="color: var(--text-muted); font-size: 13px;">No remote EXE functions have been configured by your Developer yet.</p>`;
+            grid.innerHTML = `<p style="color: var(--text-muted); font-size: 13px;">No remote EXE functions have been synced for this application yet.</p>`;
             return;
         }
 
         grid.innerHTML = features.map(f => {
             const isBool = f.feature_type === 'boolean';
+            const isAction = f.feature_type === 'action' || f.feature_key.endsWith('_load');
             const isOn = f.effective_value === 'true' || f.effective_value === '1';
-            const locked = !f.user_controllable || (isBool && !f.app_enabled);
-            const lockReason = !f.user_controllable
-                ? 'Locked by Developer'
-                : (isBool && !f.app_enabled ? 'Disabled Globally by Developer' : '');
+            const locked = !exeOnline || !f.user_controllable || ((isBool || isAction) && !f.app_enabled);
+            const lockReason = !exeOnline
+                ? 'EXE Offline'
+                : (!f.user_controllable ? 'Locked by Developer' : (!f.app_enabled ? 'Disabled Globally by Developer' : ''));
+
+            if (isAction) {
+                const eff = String(f.effective_value || 'idle');
+                const isPending = eff.startsWith('trigger:');
+                const isLoaded = eff === 'loaded';
+                const statusClass = isLoaded ? 'badge-success' : (isPending ? 'badge-warning' : 'badge-danger');
+                const statusLabel = isLoaded ? 'LOADED' : (isPending ? 'LOADING...' : 'NOT LOADED');
+                return `
+                    <div class="exe-feature-card">
+                        <div class="exe-switch-row">
+                            <div>
+                                <div class="key-code" title="${f.feature_key}" style="margin-bottom: 6px;">${f.feature_key}</div>
+                                <div style="font-size: 12px; color: #cbd5e1;">${f.description || 'EXE Load Action'}</div>
+                            </div>
+                            <button type="button" class="btn-cyber" onclick="triggerCustomerLoadAction('${f.feature_key}')" ${locked ? 'disabled' : ''} style="width:auto; min-width:84px; padding:8px 14px; font-size:12px; ${locked ? 'opacity:0.45; cursor:not-allowed;' : ''}">
+                                ⚡ Load
+                            </button>
+                        </div>
+                        <div style="display:flex; justify-content:space-between; align-items:center;">
+                            <span class="badge ${statusClass}">${statusLabel}</span>
+                            ${locked ? `<span style="font-size:11px;color:#f59e0b;">🔒 ${lockReason}</span>` : `<span style="font-size:11px;color:#94a3b8;">Click Load to inject</span>`}
+                        </div>
+                    </div>
+                `;
+            }
 
             if (isBool) {
                 return `
@@ -1303,7 +1380,7 @@ async function loadCustomerFeatures() {
                                 <div class="key-code" title="${f.feature_key}" style="margin-bottom: 6px;">${f.feature_key}</div>
                                 <div style="font-size: 12px; color: #cbd5e1;">${f.description || 'Remote EXE Function'}</div>
                             </div>
-                            <label class="cyber-switch" title="${lockReason || 'Toggle function'}">
+                            <label class="cyber-switch" title="${lockReason || 'Toggle function'}" style="${locked ? 'opacity:0.45; cursor:not-allowed;' : ''}">
                                 <input type="checkbox" ${isOn ? 'checked' : ''} ${locked ? 'disabled' : ''} onchange="updateCustomerFeature('${f.feature_key}', this.checked ? 'true' : 'false')">
                                 <span class="cyber-slider"></span>
                             </label>
@@ -1344,7 +1421,11 @@ async function updateCustomerFeature(featureKey, featureValue) {
                 'Content-Type': 'application/json',
                 'Authorization': `Bearer ${authToken}`
             },
-            body: JSON.stringify({ feature_key: featureKey, feature_value: featureValue })
+            body: JSON.stringify({
+                app_id: window.selectedCustomerAppId,
+                feature_key: featureKey,
+                feature_value: featureValue
+            })
         });
         const data = await res.json();
         if (data.success) {

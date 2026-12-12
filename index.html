@@ -1089,10 +1089,11 @@
                         <h2>🎛️ My EXE Remote Control Panel</h2>
                         <button type="button" class="btn-cyber btn-secondary" onclick="loadCustomerFeatures()" style="width: auto; padding: 8px 16px; font-size: 12px;">🔄 Sync Status</button>
                     </div>
+                    <div id="cust-apps-switcher" style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px;"></div>
                     <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 18px;">
                         <span class="badge" id="cust-app-name-badge" style="background: rgba(255, 36, 66, 0.15); color: #ff6b81; border: 1px solid var(--neon-red);">Loading App...</span>
-                        <span class="badge badge-success" id="cust-app-status-badge">ONLINE</span>
-                        <span style="font-size: 12px; color: #cbd5e1;">Changes sync automatically to your running PC EXE on the next heartbeat.</span>
+                        <span class="badge badge-danger" id="cust-app-status-badge">REMOTE OFFLINE</span>
+                        <span id="cust-app-hint-text" style="font-size: 12px; color: #cbd5e1;">Changes sync automatically to your running PC EXE on the next heartbeat.</span>
                     </div>
                     <div id="customer-exe-features-grid" class="exe-features-grid">
                         <p style="color: var(--text-muted); font-size: 13px;">Loading your EXE controls...</p>
