@@ -1053,14 +1053,19 @@ async function getAppFeaturesPayload(appId, userId = null) {
         let effectiveVal = row.feature_value;
         const canUserControl = row.user_controllable !== 0;
 
-        if (canUserControl && userMap.has(row.feature_key)) {
-            const userVal = userMap.get(row.feature_key);
-            if (row.feature_type === 'boolean') {
-                // If Developer globally disabled a boolean feature, it acts as a master kill-switch
-                const appEnabled = row.feature_value === 'true' || row.feature_value === '1';
-                effectiveVal = appEnabled ? userVal : 'false';
-            } else {
-                effectiveVal = userVal;
+        if (canUserControl && userId) {
+            if (userMap.has(row.feature_key)) {
+                const userVal = userMap.get(row.feature_key);
+                if (row.feature_type === 'boolean') {
+                    // If Developer globally disabled a boolean feature, it acts as a master kill-switch
+                    const appEnabled = row.feature_value === 'true' || row.feature_value === '1';
+                    effectiveVal = appEnabled ? userVal : 'false';
+                } else {
+                    effectiveVal = userVal;
+                }
+            } else if (row.feature_type === 'boolean') {
+                // Customer boolean controls default to OFF until enabled in EXE or Portal
+                effectiveVal = 'false';
             }
         }
 
@@ -1239,11 +1244,16 @@ app.get('/api/v1/customer/features', authenticateToken, async (req, res) => {
             const userControllable = row.user_controllable !== 0;
             let effectiveValue = row.feature_value;
 
-            if (userControllable && userMap.has(row.feature_key)) {
-                if (row.feature_type === 'boolean') {
-                    effectiveValue = appEnabled ? userMap.get(row.feature_key) : 'false';
-                } else {
-                    effectiveValue = userMap.get(row.feature_key);
+            if (userControllable) {
+                if (userMap.has(row.feature_key)) {
+                    if (row.feature_type === 'boolean') {
+                        effectiveValue = appEnabled ? userMap.get(row.feature_key) : 'false';
+                    } else {
+                        effectiveValue = userMap.get(row.feature_key);
+                    }
+                } else if (row.feature_type === 'boolean') {
+                    // Customer EXE toggles always start OFF until activated in EXE or Web Portal
+                    effectiveValue = 'false';
                 }
             }
 
@@ -1639,8 +1649,8 @@ async function autoSyncAppFeatures(appId, appName, incomingFeatures) {
     let currentCount = existingCountRow ? Number(existingCountRow.cnt) : 0;
     let autoAdded = 0;
 
-    for (const item of incomingFeatures.slice(0, 50)) {
-        if (currentCount >= 100) break;
+    for (const item of incomingFeatures.slice(0, 100)) {
+        if (currentCount >= 150) break;
 
         let fKey = '';
         let fType = 'boolean';
@@ -2120,6 +2130,140 @@ app.post('/api/v1/client/toggle-feature', clientValidateLimiter, async (req, res
         });
     } catch (err) {
         res.status(500).json({ success: false, error: 'Failed to toggle feature from EXE.' });
+    }
+});
+
+// Sync actual initial button states from a freshly opened EXE session into user_features
+app.post('/api/v1/client/sync-user-states', clientValidateLimiter, async (req, res) => {
+    try {
+        const body = (req.body && typeof req.body === 'object') ? req.body : {};
+        const { app_secret, session_token, states, reset_missing } = body;
+        const reqNonce = body.nonce || req.headers['x-venom-nonce'];
+        const reqTimestamp = body.timestamp || req.headers['x-venom-timestamp'];
+        const reqSignature = body.signature || req.headers['x-venom-signature'];
+
+        if (!app_secret || !session_token || !states || typeof states !== 'object' || !reqNonce || !reqTimestamp || !reqSignature) {
+            return res.status(400).json({ success: false, code: 'INVALID_PARAMETERS', error: 'Signed state sync payload required.' });
+        }
+
+        const appObj = await dbGet(`SELECT * FROM apps WHERE app_secret = ?`, [String(app_secret).trim()]);
+        if (!appObj) {
+            return res.status(401).json({ success: false, code: 'INVALID_APP_SECRET', error: 'Invalid application secret.' });
+        }
+
+        const nowMs = Date.now();
+        let tsNum = Number(reqTimestamp);
+        if (tsNum > 0 && tsNum < 1e12) tsNum *= 1000;
+        if (isNaN(tsNum) || Math.abs(nowMs - tsNum) > 120 * 1000) {
+            return res.status(403).json({ success: false, code: 'TIMESTAMP_EXPIRED', error: 'State sync timestamp expired.' });
+        }
+
+        const cleanNonce = String(reqNonce).trim();
+        const nonceKey = `st:${appObj.id}:${cleanNonce}`;
+        if (usedNonces.has(nonceKey)) {
+            return res.status(403).json({ success: false, code: 'REPLAY_DETECTED', error: 'Duplicate state sync nonce.' });
+        }
+        usedNonces.set(nonceKey, nowMs + 5 * 60 * 1000);
+
+        const cleanSession = String(session_token).trim();
+        const expectedSig = signClientPayload(appObj.app_secret, `${reqTimestamp}:${cleanNonce}:${appObj.app_secret}:${cleanSession}:states`);
+        if (!timingSafeHexEqual(String(reqSignature), expectedSig)) {
+            return res.status(403).json({ success: false, code: 'INVALID_SIGNATURE', error: 'State sync signature invalid.' });
+        }
+
+        const session = await dbGet(`SELECT * FROM client_sessions WHERE session_token = ? AND app_id = ?`, [cleanSession, appObj.id]);
+        if (!session) {
+            return res.status(401).json({ success: false, code: 'SESSION_REVOKED', error: 'Session expired or terminated.' });
+        }
+
+        const user = await dbGet(`SELECT * FROM users WHERE id = ?`, [session.user_id]);
+        if (!user || user.is_banned === 1) {
+            return res.status(403).json({ success: false, code: 'ACCOUNT_BANNED', error: 'Account banned.' });
+        }
+
+        if (reset_missing === true) {
+            await dbRun(`DELETE FROM user_features WHERE user_id = ? AND app_id = ?`, [user.id, appObj.id]);
+        }
+
+        const allowedRows = await dbAll(
+            `SELECT feature_key, feature_type, feature_value, user_controllable FROM app_features WHERE app_id = ?`,
+            [appObj.id]
+        );
+        const allowedMap = new Map(allowedRows.map(r => [r.feature_key, r]));
+
+        for (const [rawKey, rawVal] of Object.entries(states).slice(0, 120)) {
+            const cleanKey = String(rawKey || '').trim();
+            const appFeat = allowedMap.get(cleanKey);
+            if (!appFeat || appFeat.user_controllable === 0 || appFeat.feature_type !== 'boolean') continue;
+
+            const appEnabled = appFeat.feature_value === 'true' || appFeat.feature_value === '1';
+            const cleanVal = (appEnabled && (rawVal === true || String(rawVal).toLowerCase() === 'true' || String(rawVal) === '1'))
+                ? 'true'
+                : 'false';
+
+            await dbRun(
+                `INSERT INTO user_features (user_id, app_id, feature_key, feature_value, updated_at)
+                 VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+                 ON CONFLICT(user_id, app_id, feature_key) DO UPDATE SET
+                    feature_value = excluded.feature_value,
+                    updated_at = CURRENT_TIMESTAMP`,
+                [user.id, appObj.id, cleanKey, cleanVal]
+            );
+        }
+
+        const { featuresObj } = await getAppFeaturesPayload(appObj.id, user.id);
+        res.json({ success: true, features: featuresObj });
+    } catch (err) {
+        res.status(500).json({ success: false, error: 'Failed to sync initial EXE button states.' });
+    }
+});
+
+// Cleanly close EXE session & reset live user toggles back to OFF
+app.post('/api/v1/client/logout', clientValidateLimiter, async (req, res) => {
+    try {
+        const body = (req.body && typeof req.body === 'object') ? req.body : {};
+        const { app_secret, session_token } = body;
+        const reqNonce = body.nonce || req.headers['x-venom-nonce'];
+        const reqTimestamp = body.timestamp || req.headers['x-venom-timestamp'];
+        const reqSignature = body.signature || req.headers['x-venom-signature'];
+
+        if (!app_secret || !session_token || !reqNonce || !reqTimestamp || !reqSignature) {
+            return res.status(400).json({ success: false, error: 'Signed logout payload required.' });
+        }
+
+        const appObj = await dbGet(`SELECT * FROM apps WHERE app_secret = ?`, [String(app_secret).trim()]);
+        if (!appObj) {
+            return res.status(401).json({ success: false, error: 'Invalid application secret.' });
+        }
+
+        const nowMs = Date.now();
+        let tsNum = Number(reqTimestamp);
+        if (tsNum > 0 && tsNum < 1e12) tsNum *= 1000;
+        if (isNaN(tsNum) || Math.abs(nowMs - tsNum) > 120 * 1000) {
+            return res.status(403).json({ success: false, error: 'Logout timestamp expired.' });
+        }
+
+        const cleanNonce = String(reqNonce).trim();
+        const nonceKey = `lo:${appObj.id}:${cleanNonce}`;
+        if (usedNonces.has(nonceKey)) {
+            return res.status(403).json({ success: false, error: 'Duplicate logout nonce.' });
+        }
+        usedNonces.set(nonceKey, nowMs + 5 * 60 * 1000);
+
+        const cleanSession = String(session_token).trim();
+        const expectedSig = signClientPayload(appObj.app_secret, `${reqTimestamp}:${cleanNonce}:${appObj.app_secret}:${cleanSession}:logout`);
+        if (!timingSafeHexEqual(String(reqSignature), expectedSig)) {
+            return res.status(403).json({ success: false, error: 'Logout signature invalid.' });
+        }
+
+        const session = await dbGet(`SELECT * FROM client_sessions WHERE session_token = ? AND app_id = ?`, [cleanSession, appObj.id]);
+        if (session) {
+            await dbRun(`DELETE FROM user_features WHERE user_id = ? AND app_id = ?`, [session.user_id, appObj.id]);
+            await dbRun(`DELETE FROM client_sessions WHERE session_token = ?`, [cleanSession]);
+        }
+        res.json({ success: true });
+    } catch (err) {
+        res.status(500).json({ success: false, error: 'Logout cleanup failed.' });
     }
 });
 

@@ -211,6 +211,14 @@ function showDashboard() {
     if (isCustomer) {
         loadCustomerFeatures();
         switchTabDirect('customer-exe');
+        if (!window._custExePollTimer) {
+            window._custExePollTimer = setInterval(() => {
+                const custTab = document.getElementById('tab-customer-exe');
+                if (authToken && custTab && custTab.style.display !== 'none') {
+                    loadCustomerFeatures();
+                }
+            }, 4000);
+        }
         return;
     }
 
@@ -1292,7 +1300,7 @@ async function loadCustomerFeatures() {
                     <div class="exe-feature-card">
                         <div class="exe-switch-row">
                             <div>
-                                <div class="key-code" style="margin-bottom: 6px;">${f.feature_key}</div>
+                                <div class="key-code" title="${f.feature_key}" style="margin-bottom: 6px;">${f.feature_key}</div>
                                 <div style="font-size: 12px; color: #cbd5e1;">${f.description || 'Remote EXE Function'}</div>
                             </div>
                             <label class="cyber-switch" title="${lockReason || 'Toggle function'}">
