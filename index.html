@@ -1,0 +1,2690 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
+    <meta name="theme-color" content="#090305">
+    <title>VENOM AUTH — Cybernetic Multi-Tenant Licensing System</title>
+    
+    <!-- Google Fonts & Google Identity Services -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
+
+    <style>
+        :root {
+            --bg-deep: #090305;
+            --bg-card: rgba(24, 9, 14, 0.78);
+            --bg-card-hover: rgba(38, 12, 20, 0.88);
+            --border-glow: rgba(255, 36, 66, 0.25);
+            --border-highlight: rgba(255, 36, 66, 0.6);
+            --neon-cyan: #ff2442;
+            --neon-crimson: #dc2626;
+            --neon-ember: #fb7185;
+            --neon-green: #10b981;
+            --neon-purple: #f43f5e;
+            --neon-red: #ff2442;
+            --neon-orange: #f59e0b;
+            --text-main: #f8fafc;
+            --text-muted: #fca5a5;
+            --text-dim: #7f1d1d;
+            --font-sans: 'Outfit', sans-serif;
+            --font-mono: 'JetBrains Mono', monospace;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            background-color: var(--bg-deep);
+            color: var(--text-main);
+            font-family: var(--font-sans);
+            min-height: 100vh;
+            overflow-x: hidden;
+            position: relative;
+            background-image: 
+                radial-gradient(circle at 15% 15%, rgba(255, 36, 66, 0.09) 0%, transparent 45%),
+                radial-gradient(circle at 85% 85%, rgba(185, 28, 28, 0.08) 0%, transparent 45%),
+                linear-gradient(to right, rgba(255, 36, 66, 0.02) 1px, transparent 1px),
+                linear-gradient(to bottom, rgba(255, 36, 66, 0.02) 1px, transparent 1px);
+            background-size: 100% 100%, 100% 100%, 48px 48px, 48px 48px;
+        }
+
+        /* Particle Canvas Background */
+        #particles-canvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 0;
+            pointer-events: none;
+        }
+
+        .main-container {
+            position: relative;
+            z-index: 10;
+            max-width: 1380px;
+            margin: 0 auto;
+            padding: 24px 20px;
+        }
+
+        /* Header Layout */
+        .cyber-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 20px 28px;
+            background: var(--bg-card);
+            border: 1px solid var(--border-glow);
+            border-top: 2px solid rgba(255, 36, 66, 0.6);
+            backdrop-filter: blur(18px);
+            border-radius: 16px;
+            margin-bottom: 24px;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.55), 0 0 24px rgba(255, 36, 66, 0.08);
+            flex-wrap: wrap;
+            gap: 16px;
+        }
+
+        .brand-section {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+        }
+
+        .brand-logo {
+            width: 48px;
+            height: 48px;
+            background: linear-gradient(135deg, #ff2442, #991b1b);
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 900;
+            font-size: 24px;
+            color: #fff;
+            border: 1px solid rgba(255, 110, 130, 0.45);
+            box-shadow: 0 0 24px rgba(255, 36, 66, 0.5);
+        }
+
+        .brand-title h1 {
+            font-size: 24px;
+            font-weight: 800;
+            letter-spacing: 1.5px;
+            background: linear-gradient(to right, #ffffff, #ff6b81, #ff2442);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .brand-title p {
+            font-size: 12px;
+            color: #cbd5e1;
+            font-family: var(--font-mono);
+            letter-spacing: 0.5px;
+        }
+
+        /* Auth Screen */
+        .auth-wrapper {
+            max-width: 440px;
+            margin: 80px auto;
+            background: var(--bg-card);
+            border: 1px solid var(--border-glow);
+            border-top: 2px solid rgba(255, 36, 66, 0.65);
+            border-radius: 20px;
+            padding: 40px 32px;
+            backdrop-filter: blur(20px);
+            box-shadow: 0 16px 48px rgba(0, 0, 0, 0.7), 0 0 35px rgba(255, 36, 66, 0.14);
+            position: relative;
+            z-index: 20;
+        }
+
+        .auth-header {
+            text-align: center;
+            margin-bottom: 32px;
+        }
+
+        .auth-header h2 {
+            font-size: 26px;
+            font-weight: 800;
+            margin-bottom: 8px;
+            letter-spacing: 1px;
+        }
+
+        .auth-header p {
+            font-size: 13px;
+            color: #cbd5e1;
+        }
+
+        /* Forms & Inputs */
+        .form-group {
+            margin-bottom: 20px;
+        }
+
+        .form-group label {
+            display: block;
+            font-size: 12px;
+            font-weight: 600;
+            color: #cbd5e1;
+            margin-bottom: 8px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .input-cyber {
+            width: 100%;
+            padding: 14px 16px;
+            background: rgba(12, 4, 7, 0.85);
+            border: 1px solid rgba(255, 36, 66, 0.22);
+            border-radius: 10px;
+            color: var(--text-main);
+            font-family: var(--font-sans);
+            font-size: 14px;
+            transition: all 0.3s ease;
+        }
+
+        .input-cyber:focus {
+            outline: none;
+            border-color: var(--neon-red);
+            box-shadow: 0 0 18px rgba(255, 36, 66, 0.3);
+        }
+
+        select.input-cyber option {
+            background: #18070d;
+            color: #fff;
+        }
+
+        .btn-cyber {
+            width: 100%;
+            padding: 14px;
+            background: linear-gradient(135deg, #ff2442, #be123c);
+            color: #fff;
+            border: 1px solid rgba(255, 110, 130, 0.35);
+            border-radius: 10px;
+            font-weight: 700;
+            font-size: 14px;
+            letter-spacing: 0.6px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            box-shadow: 0 4px 18px rgba(255, 36, 66, 0.35);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+        }
+
+        .btn-cyber:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 26px rgba(255, 36, 66, 0.55);
+        }
+
+        .btn-secondary {
+            background: rgba(255, 255, 255, 0.05);
+            color: var(--text-main);
+            border: 1px solid rgba(255, 36, 66, 0.22);
+            box-shadow: none;
+        }
+
+        .btn-secondary:hover {
+            background: rgba(255, 36, 66, 0.14);
+            border-color: var(--neon-red);
+            box-shadow: 0 0 12px rgba(255, 36, 66, 0.25);
+        }
+
+        /* Stat Grid */
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+            gap: 20px;
+            margin-bottom: 24px;
+        }
+
+        .stat-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-glow);
+            border-radius: 16px;
+            padding: 24px;
+            backdrop-filter: blur(12px);
+            display: flex;
+            align-items: center;
+            gap: 20px;
+            transition: all 0.3s ease;
+        }
+
+        .stat-card:hover {
+            border-color: var(--border-highlight);
+            transform: translateY(-4px);
+            box-shadow: 0 10px 28px rgba(255, 36, 66, 0.14);
+        }
+
+        .stat-icon {
+            width: 52px;
+            height: 52px;
+            border-radius: 14px;
+            background: rgba(255, 36, 66, 0.12);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+            color: var(--neon-red);
+            border: 1px solid rgba(255, 36, 66, 0.28);
+        }
+
+        .stat-info h3 {
+            font-size: 26px;
+            font-weight: 800;
+        }
+
+        .stat-info p {
+            font-size: 12px;
+            color: #cbd5e1;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        /* Navigation Tabs */
+        .tab-nav {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px;
+            background: var(--bg-card);
+            padding: 10px;
+            border-radius: 14px;
+            border: 1px solid var(--border-glow);
+            margin-bottom: 24px;
+        }
+
+        /* Sleek Neon Cyberpunk Scrollbars for Code Blocks & HTML */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: #090305;
+            border-radius: 4px;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: #ff2442;
+            border-radius: 4px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: #fb7185;
+        }
+
+        pre, code, textarea {
+            scrollbar-width: thin;
+            scrollbar-color: #ff2442 #090305;
+        }
+
+        pre::-webkit-scrollbar,
+        code::-webkit-scrollbar,
+        textarea::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+
+        pre::-webkit-scrollbar-track,
+        code::-webkit-scrollbar-track,
+        textarea::-webkit-scrollbar-track {
+            background: #090305;
+            border-radius: 4px;
+        }
+
+        pre::-webkit-scrollbar-thumb,
+        code::-webkit-scrollbar-thumb,
+        textarea::-webkit-scrollbar-thumb {
+            background: #ff2442;
+            border-radius: 4px;
+        }
+
+        .tab-btn {
+            padding: 10px 16px;
+            background: transparent;
+            border: 1px solid transparent;
+            color: #cbd5e1;
+            font-weight: 600;
+            font-size: 13px;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-shrink: 0;
+            white-space: nowrap;
+        }
+
+        .tab-btn:hover {
+            color: #fff;
+            background: rgba(255, 36, 66, 0.08);
+        }
+
+        .tab-btn.active {
+            background: rgba(255, 36, 66, 0.16);
+            color: #ff6b81;
+            border: 1px solid rgba(255, 36, 66, 0.45);
+            box-shadow: 0 0 16px rgba(255, 36, 66, 0.2);
+        }
+
+        /* Content Cards */
+        .content-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-glow);
+            border-top: 2px solid rgba(255, 36, 66, 0.45);
+            border-radius: 18px;
+            padding: 28px;
+            backdrop-filter: blur(16px);
+            margin-bottom: 24px;
+            box-shadow: 0 10px 36px rgba(0, 0, 0, 0.45);
+        }
+
+        .card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 24px;
+            padding-bottom: 16px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+            flex-wrap: wrap;
+            gap: 12px;
+        }
+
+        .card-header h2 {
+            font-size: 20px;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        /* Tables & Responsive Wrapper */
+        .table-responsive {
+            width: 100%;
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+        }
+
+        .cyber-table {
+            width: 100%;
+            border-collapse: collapse;
+            text-align: left;
+            font-size: 13px;
+            min-width: 650px;
+        }
+
+        .cyber-table th {
+            padding: 14px 16px;
+            color: var(--text-muted);
+            font-weight: 600;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+            text-transform: uppercase;
+            font-size: 11px;
+            letter-spacing: 0.5px;
+        }
+
+        .cyber-table td {
+            padding: 16px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+            vertical-align: middle;
+        }
+
+        .cyber-table tr:hover {
+            background: rgba(255, 255, 255, 0.02);
+        }
+
+        /* Badges */
+        .badge {
+            padding: 4px 10px;
+            border-radius: 6px;
+            font-size: 11px;
+            font-weight: 700;
+            display: inline-block;
+            font-family: var(--font-mono);
+        }
+
+        .badge-success { background: rgba(16, 185, 129, 0.15); color: var(--neon-green); border: 1px solid var(--neon-green); }
+        .badge-danger { background: rgba(239, 68, 68, 0.15); color: var(--neon-red); border: 1px solid var(--neon-red); }
+        .badge-warning { background: rgba(245, 158, 11, 0.15); color: var(--neon-orange); border: 1px solid var(--neon-orange); }
+
+        .badge-role {
+            padding: 4px 10px;
+            border-radius: 20px;
+            font-size: 11px;
+            font-weight: 700;
+            text-transform: uppercase;
+            background: rgba(255, 36, 66, 0.15);
+            color: #ff6b81;
+            border: 1px solid var(--neon-red);
+        }
+
+        .badge-role.admin { background: rgba(255, 36, 66, 0.22); color: #ff4d6d; border-color: var(--neon-red); box-shadow: 0 0 10px rgba(255, 36, 66, 0.25); }
+        .badge-role.reseller { background: rgba(245, 158, 11, 0.15); color: var(--neon-orange); border-color: var(--neon-orange); }
+
+        .key-code {
+            font-family: var(--font-mono);
+            font-weight: 700;
+            color: #ff6b81;
+            background: rgba(255, 36, 66, 0.08);
+            padding: 6px 12px;
+            border-radius: 6px;
+            border: 1px dashed rgba(255, 36, 66, 0.38);
+            display: inline-block;
+        }
+
+        /* Toast Notifications */
+        #toast-container {
+            position: fixed;
+            bottom: 24px;
+            right: 24px;
+            z-index: 9999;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .toast {
+            padding: 14px 20px;
+            border-radius: 12px;
+            background: #16070c;
+            color: #fff;
+            font-size: 13px;
+            font-weight: 600;
+            border: 1px solid var(--neon-red);
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
+            animation: slideIn 0.3s ease;
+        }
+
+        .toast-success { border-color: var(--neon-green); color: var(--neon-green); }
+        .toast-danger { border-color: var(--neon-red); color: var(--neon-red); }
+
+        @keyframes slideIn {
+            from { transform: translateX(100%); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
+        }
+
+        /* Form Grid Layouts */
+        .form-grid-2 {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 16px;
+        }
+
+        .form-grid-3 {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1fr;
+            gap: 16px;
+        }
+
+        /* Mobile Responsiveness & Touch Optimization */
+        @media (max-width: 768px) {
+            .main-container {
+                padding: 14px 10px;
+            }
+            .cyber-header {
+                padding: 16px;
+                flex-direction: column;
+                align-items: flex-start;
+                gap: 12px;
+            }
+            .form-grid-2, .form-grid-3 {
+                grid-template-columns: 1fr;
+            }
+            .stats-grid {
+                grid-template-columns: 1fr 1fr;
+                gap: 10px;
+            }
+            .content-card {
+                padding: 18px 14px;
+            }
+            #toast-container {
+                right: 12px;
+                left: 12px;
+                bottom: 12px;
+            }
+            .toast {
+                width: 100%;
+                font-size: 12px;
+            }
+        }
+
+        @media (max-width: 480px) {
+            .stats-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        /* Cybernetic Preloader Screen */
+        #site-preloader {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            background: #090305;
+            z-index: 99999;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            transition: opacity 0.6s ease, visibility 0.6s ease;
+            overflow: hidden;
+        }
+
+        #preloader-canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 1;
+        }
+
+        .preloader-box {
+            position: relative;
+            z-index: 2;
+            text-align: center;
+            max-width: 340px;
+            width: 90%;
+            padding: 30px 20px;
+            background: rgba(24, 9, 14, 0.72);
+            border: 1px solid rgba(255, 36, 66, 0.3);
+            border-radius: 20px;
+            backdrop-filter: blur(12px);
+            box-shadow: 0 0 44px rgba(255, 36, 66, 0.18);
+        }
+
+        .preloader-logo-ring {
+            position: relative;
+            width: 90px;
+            height: 90px;
+            margin: 0 auto 20px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .cyber-spinner-outer {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            border: 3px solid rgba(255, 36, 66, 0.14);
+            border-top: 3px solid #ff2442;
+            border-right: 3px solid #fb7185;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            box-shadow: 0 0 25px rgba(255, 36, 66, 0.4);
+        }
+
+        .preloader-brand-logo {
+            width: 54px;
+            height: 54px;
+            background: linear-gradient(135deg, #ff2442, #991b1b);
+            color: #fff;
+            font-size: 28px;
+            font-weight: 900;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 0 20px #ff2442;
+            animation: pulseGlow 1.5s ease-in-out infinite alternate;
+        }
+
+        @keyframes pulseGlow {
+            from { box-shadow: 0 0 15px #ff2442; transform: scale(0.98); }
+            to { box-shadow: 0 0 30px #ff2442, 0 0 42px #dc2626; transform: scale(1.05); }
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .preloader-title {
+            font-size: 22px;
+            font-weight: 800;
+            color: #fff;
+            letter-spacing: 3px;
+            margin-bottom: 4px;
+            text-shadow: 0 0 12px rgba(255, 36, 66, 0.6);
+        }
+
+        .preloader-subtitle {
+            font-size: 11px;
+            color: #cbd5e1;
+            letter-spacing: 1px;
+            margin-bottom: 16px;
+        }
+
+        .preloader-status {
+            font-family: var(--font-mono);
+            font-size: 11px;
+            color: #ff6b81;
+            margin-bottom: 12px;
+            letter-spacing: 1px;
+        }
+
+        .preloader-progress-track {
+            width: 100%;
+            height: 8px;
+            background: rgba(255, 255, 255, 0.08);
+            border-radius: 10px;
+            overflow: hidden;
+            border: 1px solid rgba(255, 36, 66, 0.3);
+            margin-bottom: 8px;
+        }
+
+        .preloader-progress-bar {
+            width: 0%;
+            height: 100%;
+            background: linear-gradient(90deg, #ff2442, #fb7185);
+            border-radius: 10px;
+            transition: width 0.2s ease;
+            box-shadow: 0 0 12px #ff2442;
+        }
+
+        .preloader-percent {
+            font-family: var(--font-mono);
+            font-size: 13px;
+            font-weight: 700;
+            color: #ff6b81;
+        }
+
+        /* Portal Switcher & Google Auth */
+        .portal-switcher {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 8px;
+            background: rgba(10, 3, 6, 0.85);
+            padding: 6px;
+            border-radius: 12px;
+            border: 1px solid rgba(255, 36, 66, 0.22);
+            margin-bottom: 22px;
+        }
+
+        .portal-tab-btn {
+            padding: 9px 6px;
+            background: transparent;
+            border: 1px solid transparent;
+            border-radius: 8px;
+            color: #cbd5e1;
+            font-family: var(--font-sans);
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.25s ease;
+            text-align: center;
+        }
+
+        .portal-tab-btn:hover {
+            color: #fff;
+            background: rgba(255, 36, 66, 0.08);
+        }
+
+        .portal-tab-btn.active {
+            background: linear-gradient(135deg, rgba(255, 36, 66, 0.28), rgba(190, 18, 60, 0.28));
+            color: #fff;
+            border-color: rgba(255, 36, 66, 0.65);
+            box-shadow: 0 0 12px rgba(255, 36, 66, 0.22);
+        }
+
+        .portal-badge {
+            display: inline-block;
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 1px;
+            text-transform: uppercase;
+            background: rgba(255, 36, 66, 0.14);
+            color: #ff6b81;
+            border: 1px solid rgba(255, 36, 66, 0.35);
+            margin-bottom: 12px;
+        }
+
+        .google-divider {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin: 18px 0;
+            color: #94a3b8;
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .google-divider::before,
+        .google-divider::after {
+            content: '';
+            flex: 1;
+            height: 1px;
+            background: rgba(255, 255, 255, 0.1);
+        }
+
+        .btn-google-cyber {
+            width: 100%;
+            min-height: 46px;
+            padding: 11px 16px;
+            background: rgba(255, 255, 255, 0.96);
+            color: #111827;
+            border: none;
+            border-radius: 10px;
+            font-family: var(--font-sans);
+            font-weight: 700;
+            font-size: 14px;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            transition: all 0.25s ease;
+            box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+        }
+
+        .btn-google-cyber:hover {
+            transform: translateY(-2px);
+            background: #ffffff;
+            box-shadow: 0 8px 22px rgba(255, 36, 66, 0.25);
+        }
+
+        /* Customer EXE Control Cards & Toggle Switches */
+        .exe-features-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+            gap: 16px;
+            margin-top: 16px;
+        }
+
+        .exe-feature-card {
+            background: rgba(12, 4, 7, 0.85);
+            border: 1px solid rgba(255, 36, 66, 0.25);
+            border-radius: 14px;
+            padding: 18px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            gap: 14px;
+            transition: all 0.25s ease;
+        }
+
+        .exe-feature-card:hover {
+            border-color: rgba(255, 36, 66, 0.55);
+            box-shadow: 0 6px 22px rgba(255, 36, 66, 0.12);
+        }
+
+        .exe-switch-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .cyber-switch {
+            position: relative;
+            display: inline-block;
+            width: 54px;
+            height: 30px;
+            flex-shrink: 0;
+        }
+
+        .cyber-switch input {
+            opacity: 0;
+            width: 0;
+            height: 0;
+        }
+
+        .cyber-slider {
+            position: absolute;
+            cursor: pointer;
+            inset: 0;
+            background-color: rgba(255, 255, 255, 0.12);
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            transition: 0.3s;
+            border-radius: 30px;
+        }
+
+        .cyber-slider:before {
+            position: absolute;
+            content: "";
+            height: 22px;
+            width: 22px;
+            left: 3px;
+            bottom: 3px;
+            background-color: #cbd5e1;
+            transition: 0.3s;
+            border-radius: 50%;
+        }
+
+        .cyber-switch input:checked + .cyber-slider {
+            background: linear-gradient(135deg, #10b981, #059669);
+            border-color: #10b981;
+            box-shadow: 0 0 14px rgba(16, 185, 129, 0.45);
+        }
+
+        .cyber-switch input:checked + .cyber-slider:before {
+            transform: translateX(24px);
+            background-color: #fff;
+        }
+
+        .cyber-switch input:disabled + .cyber-slider {
+            opacity: 0.45;
+            cursor: not-allowed;
+        }
+
+        /* MOBILE RESPONSIVE MEDIA QUERIES */
+        @media (max-width: 768px) {
+            .main-container { padding: 12px 10px 40px; }
+            .cyber-header { padding: 14px 16px; flex-direction: column; align-items: stretch; gap: 12px; }
+            #header-user-section { justify-content: space-between; flex-wrap: wrap; width: 100%; }
+            .auth-wrapper { padding: 24px 16px; margin: 18px auto; max-width: 100%; }
+            .portal-switcher { grid-template-columns: repeat(2, 1fr); gap: 6px; }
+            .portal-tab-btn { padding: 11px 8px; font-size: 12px; }
+            .input-cyber { font-size: 16px; padding: 12px 14px; }
+            .btn-cyber { min-height: 44px; }
+            .stats-grid { grid-template-columns: 1fr 1fr; gap: 10px; }
+            .stat-card { padding: 16px 14px; gap: 12px; }
+            .stat-info h3 { font-size: 20px; }
+            .form-grid-2, .form-grid-3 { grid-template-columns: 1fr; }
+            .content-card { padding: 18px 14px; }
+            .tab-nav { padding: 8px; flex-wrap: wrap; gap: 6px; }
+            .tab-btn { padding: 9px 12px; font-size: 12px; flex: 1 1 auto; justify-content: center; }
+            .exe-features-grid { grid-template-columns: 1fr; }
+        }
+
+        @media (max-width: 460px) {
+            .stats-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Cybernetic Website Preloader Overlay -->
+    <div id="site-preloader">
+        <canvas id="preloader-canvas"></canvas>
+        <div class="preloader-box">
+            <div class="preloader-logo-ring">
+                <div class="cyber-spinner-outer"></div>
+                <div class="preloader-brand-logo">V</div>
+            </div>
+            <div class="preloader-title">VENOM AUTH</div>
+            <div class="preloader-subtitle">CYBERNETIC LICENSING CORE v2.0</div>
+            <div class="preloader-status" id="preloader-text">INITIALIZING CORE SYSTEM...</div>
+            <div class="preloader-progress-track">
+                <div class="preloader-progress-bar" id="preloader-bar"></div>
+            </div>
+            <div class="preloader-percent" id="preloader-percent">0%</div>
+        </div>
+    </div>
+
+    <!-- Particle Canvas Background Engine -->
+    <canvas id="particles-canvas"></canvas>
+
+    <div class="main-container">
+        
+        <!-- ================= AUTH SCREEN ================= -->
+        <div id="auth-screen" style="display: none;">
+            <div class="auth-wrapper" style="max-width: 480px;">
+                <div class="auth-header" style="margin-bottom: 22px;">
+                    <div class="brand-logo" style="margin: 0 auto 14px;">V</div>
+                    <div class="portal-badge" id="auth-portal-badge">👨‍💻 Developer Portal</div>
+                    <h2 id="auth-title">Developer Portal</h2>
+                    <p id="auth-desc">Sign in or register with Google to build &amp; license apps</p>
+                </div>
+
+                <!-- Separate Portal Switcher Sections -->
+                <div class="portal-switcher" role="tablist">
+                    <button type="button" class="portal-tab-btn active" id="portal-btn-developer" onclick="switchAuthPortal('developer')">👨‍💻 Developer</button>
+                    <button type="button" class="portal-tab-btn" id="portal-btn-reseller" onclick="switchAuthPortal('reseller')">🤝 Reseller</button>
+                    <button type="button" class="portal-tab-btn" id="portal-btn-customer" onclick="switchAuthPortal('customer')">🎮 Customer</button>
+                    <button type="button" class="portal-tab-btn" id="portal-btn-admin" onclick="switchAuthPortal('admin')">🛡️ Admin</button>
+                </div>
+
+                <form id="login-form">
+                    <div class="form-group">
+                        <label>Username</label>
+                        <input type="text" id="login-username" class="input-cyber" placeholder="Enter username" required autocomplete="username">
+                    </div>
+                    <div class="form-group">
+                        <label>Password</label>
+                        <input type="password" id="login-password" class="input-cyber" placeholder="Enter password" required autocomplete="current-password">
+                    </div>
+                    <div class="form-group" id="customer-app-select-group" style="display: none;">
+                        <label>Select Your Application</label>
+                        <select id="customer-login-app-id" class="input-cyber">
+                            <option value="">-- Select Application --</option>
+                        </select>
+                    </div>
+                    <button type="submit" class="btn-cyber" id="auth-submit-btn" style="margin-top: 6px;">
+                        <span>Authenticate</span> ➔
+                    </button>
+                </form>
+
+                <!-- Developer Only: Google Sign-In & Register Toggle -->
+                <div id="developer-auth-extras">
+                    <div class="google-divider">OR</div>
+                    <div id="google-gsi-btn-container" style="display: flex; justify-content: center; margin-bottom: 10px;"></div>
+                    <button type="button" class="btn-google-cyber" id="google-fallback-btn" onclick="triggerGoogleSignIn()">
+                        <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
+                            <path fill="#FFC107" d="M43.611 20.083H42V20H24v8h11.303C33.654 32.657 29.222 36 24 36c-6.627 0-12-5.373-12-12s5.373-12 12-12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4 12.955 4 4 12.955 4 24s8.955 20 20 20 20-8.955 20-20c0-1.341-.138-2.65-.389-3.917z"/>
+                            <path fill="#FF3D00" d="M6.306 14.691l6.571 4.819C14.655 15.108 18.961 12 24 12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4 16.318 4 9.656 8.337 6.306 14.691z"/>
+                            <path fill="#4CAF50" d="M24 44c5.166 0 9.86-1.977 13.409-5.192l-6.19-5.238C29.211 35.091 26.715 36 24 36c-5.202 0-9.619-3.317-11.283-7.946l-6.522 5.025C9.505 39.556 16.227 44 24 44z"/>
+                            <path fill="#1976D2" d="M43.611 20.083H42V20H24v8h11.303c-.792 2.237-2.231 4.166-4.087 5.571l6.19 5.238C42.022 35.126 44 30.028 44 24c0-1.341-.138-2.65-.389-3.917z"/>
+                        </svg>
+                        <span>Continue with Google (Developer)</span>
+                    </button>
+                    <div style="text-align: center; margin-top: 16px;">
+                        <button class="btn-cyber btn-secondary" id="toggle-auth-btn" onclick="toggleAuthMode()" style="width: auto; font-size: 12px; padding: 10px 18px;">
+                            Need Account? Register Developer
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Portal Info Footer -->
+                <p id="portal-helper-note" style="text-align: center; font-size: 12px; color: #94a3b8; margin-top: 14px; display: none;"></p>
+            </div>
+        </div>
+
+        <!-- ================= DASHBOARD SCREEN ================= -->
+        <div id="dashboard-screen" style="display: none;">
+            
+            <!-- Header -->
+            <header class="cyber-header">
+                <div class="brand-section">
+                    <div class="brand-logo">V</div>
+                    <div class="brand-title">
+                        <h1>VENOM AUTH</h1>
+                        <p>CYBERNETIC LICENSING CORE v2.0</p>
+                    </div>
+                </div>
+                <div id="header-user-section" style="display: flex; align-items: center; gap: 14px;">
+                    <!-- Injected dynamically -->
+                </div>
+            </header>
+
+            <!-- Quick Stats -->
+            <div class="stats-grid">
+                <div class="stat-card">
+                    <div class="stat-icon">🔑</div>
+                    <div class="stat-info">
+                        <h3 id="stat-keys-count">0</h3>
+                        <p>Active License Keys</p>
+                    </div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon">⚡</div>
+                    <div class="stat-info">
+                        <h3 id="stat-apps-count">0</h3>
+                        <p>Registered Applications</p>
+                    </div>
+                </div>
+                <div class="stat-card reseller-only">
+                    <div class="stat-icon">💳</div>
+                    <div class="stat-info">
+                        <h3 id="stat-lkr-due">LKR 0</h3>
+                        <p>Reseller Due Balance</p>
+                    </div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon">⏳</div>
+                    <div class="stat-info">
+                        <h3 id="stat-sub-expires">Checking...</h3>
+                        <p>Subscription Expiry</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Main Navigation Tabs -->
+            <div class="tab-nav">
+                <!-- Customer Only Tab -->
+                <button class="tab-btn user-only" style="display: none;" onclick="switchTab('customer-exe')">🎛️ My EXE Controller</button>
+
+                <!-- Admin, Developer & Customer Tab -->
+                <button class="tab-btn active non-reseller-only user-visible" onclick="switchTab('account')">👤 Account &amp; Security</button>
+
+                <!-- Admin Only Tabs -->
+                <button class="tab-btn admin-only" onclick="switchTab('admin-resellers')">📜 Reseller Auditor &amp; Management</button>
+                <button class="tab-btn admin-only" onclick="switchTab('admin-developers')">👨‍💻 Developer Inspector &amp; Auditor</button>
+
+                <!-- Reseller Only Tabs -->
+                <button class="tab-btn reseller-only" onclick="switchTab('reseller-users')">👥 Customer Accounts Directory</button>
+                <button class="tab-btn reseller-only" onclick="switchTab('reseller-keys')">🔑 Issue License Keys</button>
+
+                <!-- Non-Reseller Tabs (Admin & Developer) -->
+                <button class="tab-btn non-reseller-only" onclick="switchTab('apps')">⚡ Applications &amp; Secrets</button>
+                <button class="tab-btn non-reseller-only" onclick="switchTab('keys')">🔑 Generate &amp; Manage Keys</button>
+                <button class="tab-btn non-reseller-only" onclick="switchTab('users')">👥 Customer Directory</button>
+                <button class="tab-btn non-reseller-only" onclick="switchTab('resources')">📚 Developer Resources &amp; Code</button>
+                <button class="tab-btn non-reseller-only" onclick="switchTab('loader')">💻 Loader Integration</button>
+            </div>
+
+            <!-- ================= TAB: CUSTOMER EXE REMOTE CONTROLLER ================= -->
+            <div id="tab-customer-exe" class="tab-content user-only" style="display: none;">
+                <div class="content-card">
+                    <div class="card-header">
+                        <h2>🎛️ My EXE Remote Control Panel</h2>
+                        <button type="button" class="btn-cyber btn-secondary" onclick="loadCustomerFeatures()" style="width: auto; padding: 8px 16px; font-size: 12px;">🔄 Sync Status</button>
+                    </div>
+                    <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 18px;">
+                        <span class="badge" id="cust-app-name-badge" style="background: rgba(255, 36, 66, 0.15); color: #ff6b81; border: 1px solid var(--neon-red);">Loading App...</span>
+                        <span class="badge badge-success" id="cust-app-status-badge">ONLINE</span>
+                        <span style="font-size: 12px; color: #cbd5e1;">Changes sync automatically to your running PC EXE on the next heartbeat.</span>
+                    </div>
+                    <div id="customer-exe-features-grid" class="exe-features-grid">
+                        <p style="color: var(--text-muted); font-size: 13px;">Loading your EXE controls...</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ================= TAB: ACCOUNT & SECURITY ================= -->
+            <div id="tab-account" class="tab-content">
+                <div class="content-card">
+                    <div class="card-header">
+                        <h2>🔒 Account Profile & Device Lock Status</h2>
+                    </div>
+                    <div class="form-grid-2">
+                        <div>
+                            <div class="form-group">
+                                <label>Hardware Identifier (HWID)</label>
+                                <input type="text" id="current-hwid-display" class="input-cyber" readonly style="font-family: var(--font-mono); color: var(--neon-cyan);">
+                            </div>
+                            <button class="btn-cyber btn-secondary" onclick="resetHWID()">
+                                🔓 Clear My Device Lock (HWID Reset)
+                            </button>
+                        </div>
+                        <div>
+                            <form id="change-pass-form">
+                                <div class="form-group">
+                                    <label>Current Password</label>
+                                    <input type="password" id="self-curr-pass" class="input-cyber" required>
+                                </div>
+                                <div class="form-group">
+                                    <label>New Password</label>
+                                    <input type="password" id="self-new-pass" class="input-cyber" required>
+                                </div>
+                                <button type="submit" class="btn-cyber">Update Password</button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="content-card">
+                    <div class="card-header">
+                        <h2>🎫 Redeem License Key</h2>
+                    </div>
+                    <form id="claim-key-form">
+                        <div class="form-group">
+                            <label>Enter License Key Code</label>
+                            <input type="text" id="claim-key-input" class="input-cyber" placeholder="VENOM-XXXX-XXXX-XXXX-XXXX" required style="font-family: var(--font-mono);">
+                        </div>
+                        <button type="submit" class="btn-cyber" style="width: auto; padding: 12px 28px;">Redeem Key ➔</button>
+                    </form>
+                </div>
+            </div>
+
+            <!-- ================= TAB: ADMIN RESELLER AUDITOR ================= -->
+            <div id="tab-admin-resellers" class="tab-content admin-only" style="display: none;">
+                <!-- Register Reseller Card -->
+                <div class="content-card">
+                    <div class="card-header">
+                        <h2>➕ Register New Reseller Account</h2>
+                    </div>
+                    <form id="create-reseller-form">
+                        <div class="form-grid-3">
+                            <div class="form-group">
+                                <label>Reseller Username</label>
+                                <input type="text" id="new-reseller-name" class="input-cyber" placeholder="reseller_username" required>
+                            </div>
+                            <div class="form-group">
+                                <label>Password</label>
+                                <input type="password" id="new-reseller-pass" class="input-cyber" placeholder="••••••••" required>
+                            </div>
+                            <div class="form-group">
+                                <label>Initial Credit Balance</label>
+                                <input type="number" id="new-reseller-credits" class="input-cyber" value="100" min="0" required>
+                            </div>
+                        </div>
+                        <button type="submit" class="btn-cyber" style="width: auto; padding: 12px 28px;">Register Reseller Account</button>
+                    </form>
+                </div>
+
+                <!-- Resellers Due Ledger -->
+                <div class="content-card">
+                    <div class="card-header">
+                        <h2>📜 Reseller Account Due Balance Ledger</h2>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="cyber-table">
+                            <thead>
+                                <tr>
+                                    <th>ID</th>
+                                    <th>Reseller Username</th>
+                                    <th>Status</th>
+                                    <th>LKR Due Balance</th>
+                                    <th>Credits</th>
+                                    <th>Created Date</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="resellers-table-body">
+                                <!-- Injected dynamically -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Live Reseller Inspector -->
+                <div class="content-card" style="border: 1px solid var(--neon-cyan);">
+                    <div class="card-header">
+                        <h2>🔍 Live Reseller Inspector & Due Auditor</h2>
+                    </div>
+                    <div class="form-group">
+                        <label>Select Reseller to Audit</label>
+                        <select id="admin-reseller-inspector-select" class="input-cyber" onchange="inspectSelectedReseller()">
+                            <option value="">-- Select Reseller Account --</option>
+                        </select>
+                    </div>
+
+                    <div id="inspector-reseller-stats" style="display: flex; gap: 20px; margin: 20px 0; flex-wrap: wrap;">
+                        <div style="background: rgba(245, 158, 11, 0.1); border: 1px solid var(--neon-orange); padding: 16px 24px; border-radius: 12px;">
+                            <span style="font-size: 11px; color: var(--text-muted); text-transform: uppercase;">Accumulated LKR Due</span>
+                            <h3 id="inspect-reseller-due" style="color: #f59e0b; font-size: 24px; margin-top: 4px;">LKR 0</h3>
+                        </div>
+                        <div style="background: rgba(255, 36, 66, 0.12); border: 1px solid var(--neon-red); padding: 16px 24px; border-radius: 12px;">
+                            <span style="font-size: 11px; color: var(--text-muted); text-transform: uppercase;">Customers Created</span>
+                            <h3 id="inspect-reseller-users-count" style="color: var(--neon-red); font-size: 24px; margin-top: 4px;">0</h3>
+                        </div>
+                        <div style="background: rgba(16, 185, 129, 0.1); border: 1px solid var(--neon-green); padding: 16px 24px; border-radius: 12px;">
+                            <span style="font-size: 11px; color: var(--text-muted); text-transform: uppercase;">Keys Issued</span>
+                            <h3 id="inspect-reseller-keys-count" style="color: var(--neon-green); font-size: 24px; margin-top: 4px;">0</h3>
+                        </div>
+                        <div style="margin-left: auto; display: flex; align-items: center;">
+                            <button class="btn-cyber btn-secondary" id="inspect-clear-due-btn" style="width: auto; color: var(--neon-green); border-color: var(--neon-green);">
+                                💰 Clear Due Balance
+                            </button>
+                        </div>
+                    </div>
+
+                    <h3 style="font-size: 15px; margin: 24px 0 12px; color: var(--neon-cyan);">Customers Created by Selected Reseller</h3>
+                    <div class="table-responsive">
+                        <table class="cyber-table">
+                            <thead>
+                                <tr>
+                                    <th>ID</th>
+                                    <th>Username</th>
+                                    <th>Application</th>
+                                    <th>Status</th>
+                                    <th>HWID Lock</th>
+                                    <th>Subscription</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="inspect-reseller-users-tbody">
+                                <tr><td colspan="7" style="text-align: center; color: var(--text-muted);">Select a reseller above to inspect created customers.</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <h3 style="font-size: 15px; margin: 24px 0 12px; color: var(--neon-green);">License Keys Issued by Selected Reseller</h3>
+                    <div class="table-responsive">
+                        <table class="cyber-table">
+                            <thead>
+                                <tr>
+                                    <th>Key Code</th>
+                                    <th>Application</th>
+                                    <th>Category</th>
+                                    <th>Duration</th>
+                                    <th>Cost (LKR)</th>
+                                    <th>Status</th>
+                                    <th>Redeemed By</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="inspect-reseller-keys-tbody">
+                                <tr><td colspan="8" style="text-align: center; color: var(--text-muted);">Select a reseller above to inspect issued license keys.</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ================= TAB: ADMIN DEVELOPER INSPECTOR (NEW) ================= -->
+            <div id="tab-admin-developers" class="tab-content admin-only" style="display: none;">
+                <div class="content-card" style="border: 1px solid var(--neon-purple);">
+                    <div class="card-header">
+                        <h2>👨‍💻 Developer Inspector & SaaS Auditor</h2>
+                    </div>
+                    <div class="form-group">
+                        <label>Select Developer Account to Inspect</label>
+                        <select id="admin-developer-inspector-select" class="input-cyber" onchange="inspectSelectedDeveloper()">
+                            <option value="">-- Select Developer Account --</option>
+                        </select>
+                    </div>
+
+                    <div id="inspector-developer-stats" style="display: flex; gap: 20px; margin: 20px 0; flex-wrap: wrap;">
+                        <div style="background: rgba(139, 92, 246, 0.1); border: 1px solid var(--neon-purple); padding: 16px 24px; border-radius: 12px;">
+                            <span style="font-size: 11px; color: var(--text-muted); text-transform: uppercase;">Created Apps</span>
+                            <h3 id="inspect-dev-apps-count" style="color: var(--neon-purple); font-size: 24px; margin-top: 4px;">0</h3>
+                        </div>
+                        <div style="background: rgba(255, 36, 66, 0.12); border: 1px solid var(--neon-red); padding: 16px 24px; border-radius: 12px;">
+                            <span style="font-size: 11px; color: var(--text-muted); text-transform: uppercase;">Created Customers</span>
+                            <h3 id="inspect-dev-users-count" style="color: var(--neon-red); font-size: 24px; margin-top: 4px;">0</h3>
+                        </div>
+                        <div style="background: rgba(16, 185, 129, 0.1); border: 1px solid var(--neon-green); padding: 16px 24px; border-radius: 12px;">
+                            <span style="font-size: 11px; color: var(--text-muted); text-transform: uppercase;">Issued Keys</span>
+                            <h3 id="inspect-dev-keys-count" style="color: var(--neon-green); font-size: 24px; margin-top: 4px;">0</h3>
+                        </div>
+                    </div>
+
+                    <!-- Custom Applications Created by Developer -->
+                    <h3 style="font-size: 15px; margin: 24px 0 12px; color: var(--neon-purple);">Custom Applications Created by Developer</h3>
+                    <div class="table-responsive">
+                        <table class="cyber-table">
+                            <thead>
+                                <tr>
+                                    <th>ID</th>
+                                    <th>Application Title</th>
+                                    <th>App Secret Key</th>
+                                    <th>Version</th>
+                                    <th>Maintenance</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="inspect-dev-apps-tbody">
+                                <tr><td colspan="6" style="text-align: center; color: var(--text-muted);">Select a developer account above to inspect applications.</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <!-- Customers Registered by Developer -->
+                    <h3 style="font-size: 15px; margin: 24px 0 12px; color: var(--neon-cyan);">Customers Registered by Developer</h3>
+                    <div class="table-responsive">
+                        <table class="cyber-table">
+                            <thead>
+                                <tr>
+                                    <th>ID</th>
+                                    <th>Username</th>
+                                    <th>Application</th>
+                                    <th>Status</th>
+                                    <th>HWID Lock</th>
+                                    <th>Subscription</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="inspect-dev-users-tbody">
+                                <tr><td colspan="7" style="text-align: center; color: var(--text-muted);">Select a developer account above to inspect customers.</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <!-- Keys Generated by Developer -->
+                    <h3 style="font-size: 15px; margin: 24px 0 12px; color: var(--neon-green);">License Keys Generated by Developer</h3>
+                    <div class="table-responsive">
+                        <table class="cyber-table">
+                            <thead>
+                                <tr>
+                                    <th>Key Code</th>
+                                    <th>Application</th>
+                                    <th>Duration</th>
+                                    <th>Status</th>
+                                    <th>Redeemed By</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="inspect-dev-keys-tbody">
+                                <tr><td colspan="6" style="text-align: center; color: var(--text-muted);">Select a developer account above to inspect keys.</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ================= TAB: RESELLER CUSTOMERS ================= -->
+            <div id="tab-reseller-users" class="tab-content reseller-only" style="display: none;">
+                <!-- Register Customer -->
+                <div class="content-card">
+                    <div class="card-header">
+                        <h2>➕ Create Customer Account</h2>
+                    </div>
+                    <form id="reseller-create-user-form">
+                        <div class="form-grid-2">
+                            <div class="form-group">
+                                <label>Customer Username</label>
+                                <input type="text" id="res-user-name" class="input-cyber" required placeholder="customer_username">
+                            </div>
+                            <div class="form-group">
+                                <label>Password</label>
+                                <input type="password" id="res-user-pass" class="input-cyber" required placeholder="••••••••">
+                            </div>
+                        </div>
+                        <div class="form-grid-2">
+                            <div class="form-group">
+                                <label>Cheat Category</label>
+                                <select id="res-user-category" class="input-cyber" onchange="updateResellerUserPricePreview()">
+                                    <option value="EXTERNAL CHEAT">🛡️ EXTERNAL CHEAT CORE</option>
+                                    <option value="INTERNAL CHEAT">⚡ INTERNAL CHEAT CORE</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>Subscription Duration</label>
+                                <select id="res-user-days" class="input-cyber" onchange="updateResellerUserPricePreview()">
+                                    <option value="7">1 Week (7 Days)</option>
+                                    <option value="14">2 Weeks (14 Days)</option>
+                                    <option value="30" selected>1 Month (30 Days)</option>
+                                    <option value="60">2 Months (60 Days)</option>
+                                    <option value="90">3 Months (90 Days)</option>
+                                    <option value="365">1 Year (365 Days)</option>
+                                    <option value="36500">♾️ Lifetime Access</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 10px;">
+                            <span id="res-user-price-tag" style="font-weight: 700; color: #f59e0b;">Cost: LKR 300 (EXTERNAL CHEAT)</span>
+                            <button type="submit" class="btn-cyber" style="width: auto; padding: 12px 28px;">Create Customer & Add to Due</button>
+                        </div>
+                    </form>
+                </div>
+
+                <!-- Customer Table -->
+                <div class="content-card">
+                    <div class="card-header">
+                        <h2>👥 My Customer Accounts Directory</h2>
+                        <input type="text" id="res-user-search" class="input-cyber" placeholder="Search customer..." onkeyup="filterUsers()" style="max-width: 250px; padding: 8px 12px;">
+                    </div>
+                    <div class="table-responsive">
+                        <table class="cyber-table">
+                            <thead>
+                                <tr>
+                                    <th>ID</th>
+                                    <th>Username</th>
+                                    <th>Application</th>
+                                    <th>Status</th>
+                                    <th>HWID Lock</th>
+                                    <th>Subscription</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="reseller-users-tbody">
+                                <!-- Injected dynamically -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ================= TAB: RESELLER KEYS ================= -->
+            <div id="tab-reseller-keys" class="tab-content reseller-only" style="display: none;">
+                <div class="content-card">
+                    <div class="card-header">
+                        <h2>🔑 Issue Wholesale License Keys</h2>
+                    </div>
+                    <form id="reseller-key-form">
+                        <div class="form-grid-3">
+                            <div class="form-group">
+                                <label>Cheat Category</label>
+                                <select id="res-key-category" class="input-cyber" onchange="updateResellerKeyPricePreview()">
+                                    <option value="EXTERNAL CHEAT">🛡️ EXTERNAL CHEAT CORE</option>
+                                    <option value="INTERNAL CHEAT">⚡ INTERNAL CHEAT CORE</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>Duration</label>
+                                <select id="res-key-days" class="input-cyber" onchange="updateResellerKeyPricePreview()">
+                                    <option value="7">1 Week (7 Days)</option>
+                                    <option value="14">2 Weeks (14 Days)</option>
+                                    <option value="30" selected>1 Month (30 Days)</option>
+                                    <option value="60">2 Months (60 Days)</option>
+                                    <option value="90">3 Months (90 Days)</option>
+                                    <option value="365">1 Year (365 Days)</option>
+                                    <option value="36500">♾️ Lifetime Access</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>Amount of Keys</label>
+                                <input type="number" id="res-key-count" class="input-cyber" value="1" min="1" max="100" onchange="updateResellerKeyPricePreview()">
+                            </div>
+                        </div>
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 10px;">
+                            <span id="res-key-price-tag" style="font-weight: 700; color: #f59e0b;">Total Cost: LKR 300 (1x EXTERNAL CHEAT)</span>
+                            <button type="submit" class="btn-cyber" style="width: auto; padding: 12px 28px;">Generate Keys & Add to Due</button>
+                        </div>
+                    </form>
+                </div>
+
+                <div class="content-card">
+                    <div class="card-header">
+                        <h2>📜 My Issued License Keys</h2>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="cyber-table">
+                            <thead>
+                                <tr>
+                                    <th>Key Code</th>
+                                    <th>Category</th>
+                                    <th>Duration</th>
+                                    <th>Wholesale Price</th>
+                                    <th>Status</th>
+                                    <th>Redeemed By</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="reseller-keys-tbody">
+                                <!-- Injected dynamically -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ================= TAB: APPLICATIONS (DEVELOPER HAS FORM, ADMIN DOES NOT) ================= -->
+            <div id="tab-apps" class="tab-content non-reseller-only" style="display: none;">
+                
+                <!-- Register App Form ONLY FOR DEVELOPERS -->
+                <div class="content-card developer-only">
+                    <div class="card-header">
+                        <h2>➕ Register New Application</h2>
+                    </div>
+                    <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 20px;">
+                        Developers can create custom software applications with custom names and versions to generate unique App Secrets.
+                    </p>
+                    <form id="create-app-form">
+                        <div class="form-grid-2">
+                            <div class="form-group">
+                                <label>Application Name</label>
+                                <input type="text" id="new-app-name" class="input-cyber" placeholder="Enter application name (e.g. My Mod Loader v1)" required autocomplete="off">
+                            </div>
+                            <div class="form-group">
+                                <label>Version</label>
+                                <input type="text" id="new-app-version" class="input-cyber" value="1.0.0" required>
+                            </div>
+                        </div>
+                        <button type="submit" class="btn-cyber" style="width: auto; padding: 12px 28px;">Create Application</button>
+                    </form>
+                </div>
+
+                <!-- Applications Table -->
+                <div class="content-card">
+                    <div class="card-header">
+                        <h2>⚡ My Applications & Secret Keys</h2>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="cyber-table">
+                            <thead>
+                                <tr>
+                                    <th>ID</th>
+                                    <th>Application Title</th>
+                                    <th id="th-cheat-category">Cheat Category</th>
+                                    <th>App Secret Key (Put in your loader script)</th>
+                                    <th>Version</th>
+                                    <th>Maintenance Status</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="apps-table-body">
+                                <!-- Injected dynamically -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Dynamic Remote EXE Function / Feature Controller (Auto-Synced from EXE) -->
+                <div class="content-card">
+                    <div class="card-header">
+                        <h2>🎛️ Auto-Loaded EXE Functions &amp; Remote Controller</h2>
+                        <button type="button" class="btn-cyber btn-secondary" onclick="loadAppFeatures()" style="width: auto; padding: 8px 14px; font-size: 12px;">🔄 Refresh Functions</button>
+                    </div>
+                    <p style="font-size: 13px; color: #cbd5e1; margin-bottom: 18px;">
+                        Functions auto-load here as soon as your EXE runs with <code style="color: #ff6b81;">VenomAuth.AutoBindForm(this)</code>. Turn any function ON/OFF globally or lock/allow Customer portal control below.
+                    </p>
+                    <div class="form-group" style="max-width: 440px;">
+                        <label>Target Application</label>
+                        <select id="feature-app-select" class="input-cyber" onchange="loadAppFeatures()">
+                            <option value="">-- Select Application --</option>
+                        </select>
+                    </div>
+
+                    <div class="table-responsive" style="margin-top: 16px;">
+                        <table class="cyber-table">
+                            <thead>
+                                <tr>
+                                    <th>Function Key</th>
+                                    <th>Type</th>
+                                    <th>Current State / Value</th>
+                                    <th>Label / Description</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="app-features-tbody">
+                                <tr><td colspan="5" style="text-align:center; color: var(--text-muted);">Run your EXE with your App Secret to auto-load its functions here.</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ================= TAB: GENERATE KEYS (NON-RESELLER) ================= -->
+            <div id="tab-keys" class="tab-content non-reseller-only" style="display: none;">
+                <div class="content-card">
+                    <div class="card-header">
+                        <h2>🔑 Generate License Keys</h2>
+                    </div>
+                    <form id="generate-key-form">
+                        <div class="form-grid-3">
+                            <div class="form-group">
+                                <label>Target Application</label>
+                                <select id="gen-app-select" class="input-cyber">
+                                    <!-- Injected dynamically -->
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>Duration (Days)</label>
+                                <select id="gen-days-input" class="input-cyber">
+                                    <option value="7">1 Week (7 Days)</option>
+                                    <option value="14">2 Weeks (14 Days)</option>
+                                    <option value="30" selected>1 Month (30 Days)</option>
+                                    <option value="60">2 Months (60 Days)</option>
+                                    <option value="90">3 Months (90 Days)</option>
+                                    <option value="365">1 Year (365 Days)</option>
+                                    <option value="36500">♾️ Lifetime Access</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>Amount of Keys</label>
+                                <input type="number" id="gen-count-input" class="input-cyber" value="1" min="1" max="100" required>
+                            </div>
+                        </div>
+                        <button type="submit" class="btn-cyber" style="width: auto; padding: 12px 28px;">Generate Keys</button>
+                    </form>
+                </div>
+
+                <div class="content-card">
+                    <div class="card-header">
+                        <h2>📜 License Keys List</h2>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="cyber-table">
+                            <thead>
+                                <tr>
+                                    <th>Key Code</th>
+                                    <th>Application</th>
+                                    <th>Duration</th>
+                                    <th>Status</th>
+                                    <th>Used By</th>
+                                    <th>Created By</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="keys-table-body">
+                                <!-- Injected dynamically -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ================= TAB: CUSTOMERS (NON-RESELLER) ================= -->
+            <div id="tab-users" class="tab-content non-reseller-only" style="display: none;">
+                <div class="content-card">
+                    <div class="card-header">
+                        <h2>➕ Register Customer Account</h2>
+                    </div>
+                    <form id="admin-create-user-form">
+                        <div class="form-grid-2">
+                            <div class="form-group">
+                                <label>Username</label>
+                                <input type="text" id="admin-user-name" class="input-cyber" placeholder="customer_username" required>
+                            </div>
+                            <div class="form-group">
+                                <label>Password</label>
+                                <input type="password" id="admin-user-pass" class="input-cyber" placeholder="••••••••" required>
+                            </div>
+                        </div>
+                        <div class="form-grid-2">
+                            <div class="form-group">
+                                <label>Target Application</label>
+                                <select id="admin-user-app" class="input-cyber">
+                                    <!-- Injected dynamically -->
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>Subscription Duration</label>
+                                <select id="admin-user-days" class="input-cyber">
+                                    <option value="7">1 Week (7 Days)</option>
+                                    <option value="14">2 Weeks (14 Days)</option>
+                                    <option value="30" selected>1 Month (30 Days)</option>
+                                    <option value="60">2 Months (60 Days)</option>
+                                    <option value="90">3 Months (90 Days)</option>
+                                    <option value="365">1 Year (365 Days)</option>
+                                    <option value="36500">♾️ Lifetime Access</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 10px;">
+                            <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer;">
+                                <input type="checkbox" id="admin-user-hwid-lock" checked style="accent-color: var(--neon-cyan);">
+                                Enable HWID Lock Protection
+                            </label>
+                            <button type="submit" class="btn-cyber" style="width: auto; padding: 12px 28px;">Create Customer Account</button>
+                        </div>
+                    </form>
+                </div>
+
+                <div class="content-card">
+                    <div class="card-header">
+                        <h2>👥 Customer Accounts Directory</h2>
+                        <input type="text" id="user-search-input" class="input-cyber" placeholder="Search user..." onkeyup="filterUsers()" style="max-width: 250px; padding: 8px 12px;">
+                    </div>
+                    <div class="table-responsive">
+                        <table class="cyber-table">
+                            <thead>
+                                <tr>
+                                    <th>ID</th>
+                                    <th>Username</th>
+                                    <th>Application</th>
+                                    <th>Status</th>
+                                    <th>HWID Lock</th>
+                                    <th>Subscription</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="users-table-body">
+                                <!-- Injected dynamically -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ================= TAB: DEVELOPER RESOURCES & CODE ================= -->
+            <div id="tab-resources" class="tab-content non-reseller-only" style="display: none;">
+                <div class="content-card">
+                    <div class="card-header">
+                        <h2>📚 Developer C# Integration Resources & Source Code</h2>
+                    </div>
+                    <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 24px;">
+                        Copy and paste the production-ready C# <code style="color: var(--neon-cyan);">VenomAuth.cs</code> class and Login Form button event handler directly into your Visual Studio project to connect your executable loader binary with VENOM AUTH.
+                    </p>
+
+                    <!-- SECTION 1: C# CLASS FILE CODE -->
+                    <div style="background: rgba(12, 4, 7, 0.9); border: 1px solid var(--border-glow); border-radius: 14px; padding: 22px; margin-bottom: 24px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
+                            <h3 style="font-size: 15px; color: var(--neon-cyan); font-weight: 700; display: flex; align-items: center; gap: 8px;">
+                                <span>📦</span> 1. C# Class File (VenomAuth.cs)
+                            </h3>
+                            <button class="btn-cyber btn-secondary" onclick="copyCodeBlock('code-venom-class')" style="width: auto; padding: 6px 16px; font-size: 12px;">📋 Copy C# Class Code</button>
+                        </div>
+                        <pre style="background: #090305; border: 1px solid rgba(255, 42, 75, 0.25); border-radius: 10px; padding: 18px; color: #e5e7eb; font-family: var(--font-mono); font-size: 12px; line-height: 1.5; max-height: 380px; overflow-y: auto;"><code id="code-venom-class">using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Net.Http;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.Win32;
+
+namespace AotForms // 🚨 ඔබේ Project Namespace එක (BYTES / AotForms)
+{
+    public class VenomFeatureDef
+    {
+        public string key { get; set; }
+        public string type { get; set; } = "boolean";
+        public string value { get; set; } = "false";
+        public string description { get; set; } = "Auto-synced from EXE";
+        public int user_controllable { get; set; } = 1;
+    }
+
+    public class VenomAuthResult
+    {
+        public bool IsSuccess { get; set; }
+        public string ErrorMessage { get; set; }
+        public string ExpiryDate { get; set; }
+        public string SessionToken { get; set; }
+        public Dictionary&lt;string, JsonElement&gt; Features { get; set; } = new Dictionary&lt;string, JsonElement&gt;();
+
+        public bool IsFeatureEnabled(string key, bool defaultValue = false)
+        {
+            if (Features != null &amp;&amp; Features.TryGetValue(key, out var val))
+            {
+                if (val.ValueKind == JsonValueKind.True) return true;
+                if (val.ValueKind == JsonValueKind.False) return false;
+                if (val.ValueKind == JsonValueKind.String) return val.GetString()?.ToLowerInvariant() == "true";
+            }
+            return defaultValue;
+        }
+
+        public string GetFeatureString(string key, string defaultValue = "")
+        {
+            if (Features != null &amp;&amp; Features.TryGetValue(key, out var val))
+                return val.ValueKind == JsonValueKind.String ? val.GetString() : val.ToString();
+            return defaultValue;
+        }
+    }
+
+    public static class VenomAuth
+    {
+        // 🛡️ Anti-Proxy HttpClient (Blocks Fiddler / System Proxy interception)
+        private static readonly HttpClient client = new HttpClient(new HttpClientHandler
+        {
+            UseProxy = false,
+            AllowAutoRedirect = false
+        })
+        {
+            Timeout = TimeSpan.FromSeconds(15)
+        };
+
+        // 🔑 Core Application Secret Key (Portal -> Applications &amp; Secrets වෙතින් copy කරගන්න)
+        private const string APP_SECRET = "YOUR_APP_SECRET_HERE";
+
+        // 📌 Client EXE Version (Web Portal එකෙහි ඇති Application Version එකට සමාන විය යුතුය!)
+        private const string APP_VERSION = "1.0.0";
+
+        // 🌐 Hardened Cloud API URLs
+        private const string API_URL = "https://venomauth.onrender.com/api/v1/client/validate";
+        private const string SYNC_URL = "https://venomauth.onrender.com/api/v1/client/sync-features";
+        private const string HEARTBEAT_URL = "https://venomauth.onrender.com/api/v1/client/heartbeat";
+        private const string TOGGLE_URL = "https://venomauth.onrender.com/api/v1/client/toggle-feature";
+
+        public static string ActiveSessionToken { get; private set; } = "";
+        public static Dictionary&lt;string, JsonElement&gt; LiveFeatures { get; private set; } = new Dictionary&lt;string, JsonElement&gt;();
+        private static readonly List&lt;VenomFeatureDef&gt; RegisteredFeatures = new List&lt;VenomFeatureDef&gt;();
+        private static readonly Dictionary&lt;string, Action&lt;bool&gt;&gt; FeatureCallbacks = new Dictionary&lt;string, Action&lt;bool&gt;&gt;(StringComparer.OrdinalIgnoreCase);
+        private static readonly Dictionary&lt;string, Action&gt; MethodCallbacks = new Dictionary&lt;string, Action&gt;(StringComparer.OrdinalIgnoreCase);
+        private static readonly Dictionary&lt;string, bool&gt; LastKnownStates = new Dictionary&lt;string, bool&gt;(StringComparer.OrdinalIgnoreCase);
+        private static readonly Dictionary&lt;string, Tuple&lt;object, PropertyInfo, MethodInfo&gt;&gt; AutoBoundControls = new Dictionary&lt;string, Tuple&lt;object, PropertyInfo, MethodInfo&gt;&gt;(StringComparer.OrdinalIgnoreCase);
+        private static readonly HashSet&lt;string&gt; IgnoredControlNames = new HashSet&lt;string&gt;(StringComparer.OrdinalIgnoreCase)
+        {
+            "close", "exit", "minimize", "maximize", "min", "max", "hide", "back", "login", "register", "logout", "x", "ok", "cancel"
+        };
+        private static SynchronizationContext _uiContext = null;
+        private static string _remoteDispatchingKey = null;
+        private static bool _autoControlRunning = false;
+
+        // ⚡ Auto-Register EXE Functions (Call before ValidateCustomerAsync so they auto-appear in Customer &amp; Dev portals!)
+        public static void RegisterFunctions(params string[] featureKeys)
+        {
+            foreach (var key in featureKeys)
+                RegisterToggle(key, true, "Auto-synced from EXE", true);
+        }
+
+        public static void RegisterToggle(string key, bool defaultOn = true, string description = "Auto-synced from EXE", bool allowUserControl = true)
+        {
+            if (string.IsNullOrWhiteSpace(key)) return;
+            RegisteredFeatures.RemoveAll(f =&gt; f.key == key.Trim());
+            RegisteredFeatures.Add(new VenomFeatureDef
+            {
+                key = key.Trim(),
+                type = "boolean",
+                value = defaultOn ? "true" : "false",
+                description = description ?? "",
+                user_controllable = allowUserControl ? 1 : 0
+            });
+        }
+
+        public static void RegisterNumber(string key, string defaultValue = "1.0", string description = "Auto-synced from EXE", bool allowUserControl = true)
+        {
+            if (string.IsNullOrWhiteSpace(key)) return;
+            RegisteredFeatures.RemoveAll(f =&gt; f.key == key.Trim());
+            RegisteredFeatures.Add(new VenomFeatureDef
+            {
+                key = key.Trim(),
+                type = "number",
+                value = defaultValue ?? "0",
+                description = description ?? "",
+                user_controllable = allowUserControl ? 1 : 0
+            });
+        }
+
+        public static void RegisterString(string key, string defaultValue = "", string description = "Auto-synced from EXE", bool allowUserControl = true)
+        {
+            if (string.IsNullOrWhiteSpace(key)) return;
+            RegisteredFeatures.RemoveAll(f =&gt; f.key == key.Trim());
+            RegisteredFeatures.Add(new VenomFeatureDef
+            {
+                key = key.Trim(),
+                type = "string",
+                value = defaultValue ?? "",
+                description = description ?? "",
+                user_controllable = allowUserControl ? 1 : 0
+            });
+        }
+
+        public static bool IsLiveFeatureEnabled(string key, bool defaultValue = false)
+        {
+            if (LiveFeatures != null &amp;&amp; LiveFeatures.TryGetValue(key, out var val))
+            {
+                if (val.ValueKind == JsonValueKind.True) return true;
+                if (val.ValueKind == JsonValueKind.False) return false;
+                if (val.ValueKind == JsonValueKind.String) return val.GetString()?.ToLowerInvariant() == "true";
+            }
+            return defaultValue;
+        }
+
+        public static string GetLiveFeatureString(string key, string defaultValue = "")
+        {
+            if (LiveFeatures != null &amp;&amp; LiveFeatures.TryGetValue(key, out var val))
+                return val.ValueKind == JsonValueKind.String ? val.GetString() : val.ToString();
+            return defaultValue;
+        }
+
+        // 🔒 Hardware Fingerprint (MachineGuid + CPU + MachineName)
+        private static string GetHardwareId()
+        {
+            try
+            {
+                using (var key = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64)
+                    .OpenSubKey(@"SOFTWARE\Microsoft\Cryptography"))
+                {
+                    string guid = key?.GetValue("MachineGuid")?.ToString() ?? "";
+                    string raw = $"{guid}|{Environment.MachineName}|{Environment.ProcessorCount}";
+                    using (var sha = SHA256.Create())
+                    {
+                        byte[] hash = sha.ComputeHash(Encoding.UTF8.GetBytes(raw));
+                        return BitConverter.ToString(hash).Replace("-", "").Substring(0, 24);
+                    }
+                }
+            }
+            catch
+            {
+                return Environment.MachineName + "-HWID-" + Environment.UserName;
+            }
+        }
+
+        private static string ComputeHmacSha256(string secret, string message)
+        {
+            using (var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(secret)))
+            {
+                byte[] hash = hmac.ComputeHash(Encoding.UTF8.GetBytes(message));
+                return BitConverter.ToString(hash).Replace("-", "").ToLowerInvariant();
+            }
+        }
+
+        private static bool FixedTimeEqualsHex(string a, string b)
+        {
+            if (string.IsNullOrEmpty(a) || string.IsNullOrEmpty(b) || a.Length != b.Length) return false;
+            int diff = 0;
+            for (int i = 0; i &lt; a.Length; i++) diff |= a[i] ^ b[i];
+            return diff == 0;
+        }
+
+        private static string CanonicalizeFeatures(JsonElement featuresProp, out Dictionary&lt;string, JsonElement&gt; dict)
+        {
+            var sorted = new SortedDictionary&lt;string, JsonElement&gt;(StringComparer.Ordinal);
+            if (featuresProp.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var prop in featuresProp.EnumerateObject())
+                    sorted[prop.Name] = prop.Value.Clone();
+            }
+            dict = new Dictionary&lt;string, JsonElement&gt;(sorted);
+            return JsonSerializer.Serialize(sorted);
+        }
+
+        // 🚀 Call in Form1_Load (or Program.Main) to auto-load EXE functions into Dev &amp; User portals immediately when EXE starts!
+        public static async Task&lt;bool&gt; SyncFeaturesAsync(params string[] featureKeys)
+        {
+            if (featureKeys != null &amp;&amp; featureKeys.Length &gt; 0)
+                RegisterFunctions(featureKeys);
+            if (RegisteredFeatures.Count == 0) return false;
+
+            try
+            {
+                string nonce = Guid.NewGuid().ToString("N");
+                long timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                string reqSig = ComputeHmacSha256(APP_SECRET, $"{timestamp}:{nonce}:{APP_SECRET}:sync");
+
+                string jsonPayload = JsonSerializer.Serialize(new
+                {
+                    app_secret = APP_SECRET,
+                    nonce = nonce,
+                    timestamp = timestamp,
+                    signature = reqSig,
+                    available_features = RegisteredFeatures
+                });
+
+                var response = await client.PostAsync(SYNC_URL, new StringContent(jsonPayload, Encoding.UTF8, "application/json"));
+                return response.IsSuccessStatusCode;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        public static async Task&lt;VenomAuthResult&gt; ValidateCustomerAsync(string username, string password)
+        {
+            if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password))
+                return new VenomAuthResult { IsSuccess = false, ErrorMessage = "Please enter username and password." };
+
+            try
+            {
+                string cleanUser = username.Trim();
+                string hwid = GetHardwareId();
+                string nonce = Guid.NewGuid().ToString("N");
+                long timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+                string reqSigPayload = $"{timestamp}:{nonce}:{APP_SECRET}:{cleanUser}:{hwid}";
+                string reqSignature = ComputeHmacSha256(APP_SECRET, reqSigPayload);
+
+                string jsonPayload = JsonSerializer.Serialize(new
+                {
+                    app_secret = APP_SECRET,
+                    username = cleanUser,
+                    password = password.Trim(),
+                    hwid = hwid,
+                    app_version = APP_VERSION,
+                    nonce = nonce,
+                    timestamp = timestamp,
+                    signature = reqSignature,
+                    available_features = RegisteredFeatures
+                });
+
+                var content = new StringContent(jsonPayload, Encoding.UTF8, "application/json");
+                HttpResponseMessage response = await client.PostAsync(API_URL, content);
+                string responseString = await response.Content.ReadAsStringAsync();
+
+                using (JsonDocument doc = JsonDocument.Parse(responseString))
+                {
+                    JsonElement root = doc.RootElement;
+                    bool success = root.TryGetProperty("success", out JsonElement succProp) &amp;&amp; succProp.GetBoolean();
+                    if (!success)
+                    {
+                        string err = root.TryGetProperty("error", out var errProp) ? errProp.GetString() : "Authentication Denied";
+                        return new VenomAuthResult { IsSuccess = false, ErrorMessage = err };
+                    }
+
+                    string code = root.GetProperty("code").GetString();
+                    string resNonce = root.GetProperty("nonce").GetString();
+                    long resTs = root.GetProperty("timestamp").GetInt64();
+                    string resSig = root.GetProperty("signature").GetString();
+
+                    var dataProp = root.GetProperty("data");
+                    string resUser = dataProp.GetProperty("username").GetString();
+                    string expiry = dataProp.GetProperty("sub_expires_at").GetString();
+                    string version = dataProp.GetProperty("app_version").GetString();
+                    string token = dataProp.GetProperty("session_token").GetString();
+
+                    Dictionary&lt;string, JsonElement&gt; featDict;
+                    string featCanonical = dataProp.TryGetProperty("features", out var featProp)
+                        ? CanonicalizeFeatures(featProp, out featDict)
+                        : CanonicalizeFeatures(default, out featDict);
+
+                    long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                    if (resNonce != nonce || Math.Abs(nowMs - resTs) &gt; 120000)
+                        return new VenomAuthResult { IsSuccess = false, ErrorMessage = "Security Alert: Replay / Fake Server Detected!" };
+
+                    string expectedSigPayload = $"true|{code}|{resUser}|{hwid}|{expiry}|{version}|{token}|{resNonce}|{resTs}|{featCanonical}";
+                    string expectedSig = ComputeHmacSha256(APP_SECRET, expectedSigPayload);
+
+                    if (!FixedTimeEqualsHex(resSig?.ToLowerInvariant(), expectedSig))
+                        return new VenomAuthResult { IsSuccess = false, ErrorMessage = "Security Alert: Invalid Server Signature!" };
+
+                    ActiveSessionToken = token;
+                    LiveFeatures = featDict;
+
+                    return new VenomAuthResult
+                    {
+                        IsSuccess = true,
+                        ExpiryDate = expiry,
+                        SessionToken = token,
+                        Features = featDict
+                    };
+                }
+            }
+            catch
+            {
+                return new VenomAuthResult { IsSuccess = false, ErrorMessage = "Server Connection Error! Ensure server is running." };
+            }
+        }
+
+        // 🔄 Optional: Call every 30-60s in a background Timer to live-sync EXE features &amp; detect bans!
+        public static async Task&lt;VenomAuthResult&gt; HeartbeatAsync()
+        {
+            if (string.IsNullOrEmpty(ActiveSessionToken))
+                return new VenomAuthResult { IsSuccess = false, ErrorMessage = "Not authenticated." };
+
+            try
+            {
+                string hwid = GetHardwareId();
+                string nonce = Guid.NewGuid().ToString("N");
+                long timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                string reqSig = ComputeHmacSha256(APP_SECRET, $"{timestamp}:{nonce}:{APP_SECRET}:{ActiveSessionToken}:{hwid}");
+
+                string jsonPayload = JsonSerializer.Serialize(new
+                {
+                    app_secret = APP_SECRET,
+                    session_token = ActiveSessionToken,
+                    hwid = hwid,
+                    nonce = nonce,
+                    timestamp = timestamp,
+                    signature = reqSig
+                });
+
+                var response = await client.PostAsync(HEARTBEAT_URL, new StringContent(jsonPayload, Encoding.UTF8, "application/json"));
+                string body = await response.Content.ReadAsStringAsync();
+
+                using (JsonDocument doc = JsonDocument.Parse(body))
+                {
+                    var root = doc.RootElement;
+                    bool success = root.TryGetProperty("success", out var sp) &amp;&amp; sp.GetBoolean();
+                    if (!success)
+                    {
+                        string err = root.TryGetProperty("error", out var ep) ? ep.GetString() : "Session terminated.";
+                        return new VenomAuthResult { IsSuccess = false, ErrorMessage = err };
+                    }
+
+                    string code = root.GetProperty("code").GetString();
+                    string resNonce = root.GetProperty("nonce").GetString();
+                    long resTs = root.GetProperty("timestamp").GetInt64();
+                    string resSig = root.GetProperty("signature").GetString();
+                    var dataProp = root.GetProperty("data");
+                    string resUser = dataProp.GetProperty("username").GetString();
+                    string expiry = dataProp.GetProperty("sub_expires_at").GetString();
+                    string version = dataProp.GetProperty("app_version").GetString();
+
+                    string featCanonical = CanonicalizeFeatures(dataProp.GetProperty("features"), out var featDict);
+                    string expectedSig = ComputeHmacSha256(APP_SECRET, $"true|{code}|{resUser}|{hwid}|{expiry}|{version}|{ActiveSessionToken}|{resNonce}|{resTs}|{featCanonical}");
+
+                    if (resNonce != nonce || !FixedTimeEqualsHex(resSig?.ToLowerInvariant(), expectedSig))
+                        return new VenomAuthResult { IsSuccess = false, ErrorMessage = "Tampered heartbeat response!" };
+
+                    LiveFeatures = featDict;
+                    ApplyBoundCallbacks();
+                    return new VenomAuthResult { IsSuccess = true, ExpiryDate = expiry, SessionToken = ActiveSessionToken, Features = featDict };
+                }
+            }
+            catch
+            {
+                return new VenomAuthResult { IsSuccess = false, ErrorMessage = "Heartbeat network error." };
+            }
+        }
+
+        // 🎛️ Bind any EXE Cheat Button / Function for Zero-Config Auto-Sync + Remote ON/OFF Control!
+        public static void BindFunction(string featureKey, Action&lt;bool&gt; onToggle, bool defaultOn = true, string description = "EXE Button Function")
+        {
+            if (string.IsNullOrWhiteSpace(featureKey)) return;
+            string cleanKey = featureKey.Trim();
+            RegisterToggle(cleanKey, defaultOn, description, true);
+            if (onToggle != null)
+            {
+                FeatureCallbacks[cleanKey] = onToggle;
+                if (LiveFeatures != null &amp;&amp; LiveFeatures.ContainsKey(cleanKey))
+                    onToggle(IsLiveFeatureEnabled(cleanKey, defaultOn));
+            }
+        }
+
+        private static void ApplyBoundCallbacks()
+        {
+            foreach (var kv in FeatureCallbacks)
+            {
+                bool current = IsLiveFeatureEnabled(kv.Key, false);
+                try { kv.Value?.Invoke(current); } catch { }
+            }
+
+            foreach (var kv in MethodCallbacks)
+            {
+                string key = kv.Key;
+                bool current = IsLiveFeatureEnabled(key, false);
+                if (LastKnownStates.TryGetValue(key, out bool prev) &amp;&amp; prev == current)
+                    continue;
+
+                LastKnownStates[key] = current;
+                Action targetAction = kv.Value;
+                if (targetAction == null) continue;
+
+                void RunSafe()
+                {
+                    _remoteDispatchingKey = key;
+                    try { targetAction(); }
+                    catch { }
+                    finally { _remoteDispatchingKey = null; }
+                }
+
+                if (_uiContext != null)
+                    _uiContext.Post(_ =&gt; RunSafe(), null);
+                else
+                    RunSafe();
+            }
+
+            foreach (var kv in AutoBoundControls)
+            {
+                string key = kv.Key;
+                bool current = IsLiveFeatureEnabled(key, false);
+                if (!LastKnownStates.TryGetValue(key, out bool prev))
+                {
+                    LastKnownStates[key] = current;
+                    continue;
+                }
+                if (prev == current) continue;
+
+                LastKnownStates[key] = current;
+                object ctrl = kv.Value.Item1;
+                PropertyInfo checkedProp = kv.Value.Item2;
+                MethodInfo performClick = kv.Value.Item3;
+
+                void ApplyToControl()
+                {
+                    _remoteDispatchingKey = key;
+                    try
+                    {
+                        if (checkedProp != null)
+                            checkedProp.SetValue(ctrl, current);
+                        else if (performClick != null)
+                            performClick.Invoke(ctrl, null);
+                    }
+                    catch { }
+                    finally { _remoteDispatchingKey = null; }
+                }
+
+                if (_uiContext != null)
+                    _uiContext.Post(_ =&gt; ApplyToControl(), null);
+                else
+                    ApplyToControl();
+            }
+        }
+
+        // 🤖 ZERO-CONFIG AUTO-DISCOVERY: Scans your entire Form and auto-registers ALL buttons &amp; toggles!
+        public static void AutoBindForm(object form, int syncIntervalSeconds = 5)
+        {
+            if (form == null) return;
+            if (_uiContext == null &amp;&amp; SynchronizationContext.Current != null)
+                _uiContext = SynchronizationContext.Current;
+
+            ScanControlsRecursive(form);
+
+            _ = Task.Run(async () =&gt;
+            {
+                await SyncFeaturesAsync();
+                foreach (var kv in AutoBoundControls)
+                    LastKnownStates[kv.Key] = IsLiveFeatureEnabled(kv.Key, true);
+            });
+
+            StartAutoControl(syncIntervalSeconds);
+        }
+
+        private static void ScanControlsRecursive(object parent)
+        {
+            if (parent == null) return;
+            var controlsProp = parent.GetType().GetProperty("Controls");
+            if (controlsProp == null) return;
+
+            var children = controlsProp.GetValue(parent) as IEnumerable;
+            if (children == null) return;
+
+            foreach (var ctrl in children)
+            {
+                if (ctrl == null) continue;
+                string tag = ctrl.GetType().GetProperty("Tag")?.GetValue(ctrl)?.ToString() ?? "";
+                if (tag.IndexOf("venom_ignore", StringComparison.OrdinalIgnoreCase) &gt;= 0) continue;
+
+                string ctrlName = ctrl.GetType().GetProperty("Name")?.GetValue(ctrl)?.ToString() ?? "";
+                string ctrlText = ctrl.GetType().GetProperty("Text")?.GetValue(ctrl)?.ToString() ?? "";
+                string rawLabel = !string.IsNullOrWhiteSpace(ctrlText) ? ctrlText.Trim() : ctrlName.Trim();
+                string key = Regex.Replace(rawLabel.ToLowerInvariant(), @"[^a-z0-9]+", "_").Trim('_');
+                if (key.Length &gt; 48) key = key.Substring(0, 48).Trim('_');
+
+                var checkedProp = ctrl.GetType().GetProperty("Checked");
+                bool isToggle = checkedProp != null &amp;&amp; checkedProp.PropertyType == typeof(bool) &amp;&amp; checkedProp.CanWrite;
+                var performClick = ctrl.GetType().GetMethod("PerformClick", Type.EmptyTypes);
+                string typeName = ctrl.GetType().Name;
+                bool isButton = !isToggle &amp;&amp; (performClick != null || typeName.IndexOf("Button", StringComparison.OrdinalIgnoreCase) &gt;= 0);
+
+                if ((isToggle || isButton) &amp;&amp; key.Length &gt;= 2 &amp;&amp; !IgnoredControlNames.Contains(key) &amp;&amp; !IgnoredControlNames.Contains(ctrlName))
+                {
+                    if (!AutoBoundControls.ContainsKey(key))
+                    {
+                        RegisterToggle(key, true, rawLabel, true);
+                        AutoBoundControls[key] = Tuple.Create(ctrl, isToggle ? checkedProp : null, performClick);
+
+                        string evName = isToggle ? "CheckedChanged" : "Click";
+                        var evInfo = ctrl.GetType().GetEvent(evName);
+                        if (evInfo != null &amp;&amp; evInfo.EventHandlerType == typeof(EventHandler))
+                        {
+                            string capturedKey = key;
+                            object capturedCtrl = ctrl;
+                            PropertyInfo capturedProp = isToggle ? checkedProp : null;
+                            EventHandler handler = async (s, ev) =&gt;
+                            {
+                                if (string.Equals(_remoteDispatchingKey, capturedKey, StringComparison.OrdinalIgnoreCase)) return;
+                                bool nextState = capturedProp != null
+                                    ? (bool)capturedProp.GetValue(capturedCtrl)
+                                    : !IsLiveFeatureEnabled(capturedKey, false);
+                                bool ok = await ToggleFeatureFromExeAsync(capturedKey, nextState);
+                                if (ok) LastKnownStates[capturedKey] = nextState;
+                            };
+                            try { evInfo.AddEventHandler(ctrl, handler); } catch { }
+                        }
+                    }
+                }
+
+                ScanControlsRecursive(ctrl);
+            }
+        }
+
+        // 🎯 Drop-in 1-liner: Paste right below (or above) ANY existing button method without rewriting it!
+        public static async Task&lt;bool&gt; SyncButtonMethodAsync(string featureKey, Action onRemoteChanged = null)
+        {
+            if (string.IsNullOrWhiteSpace(featureKey)) return false;
+            string cleanKey = featureKey.Trim();
+
+            if (_uiContext == null &amp;&amp; SynchronizationContext.Current != null)
+                _uiContext = SynchronizationContext.Current;
+
+            RegisterToggle(cleanKey, true, "Auto-synced from EXE button", true);
+            if (onRemoteChanged != null)
+                MethodCallbacks[cleanKey] = onRemoteChanged;
+
+            if (!LastKnownStates.ContainsKey(cleanKey))
+                LastKnownStates[cleanKey] = IsLiveFeatureEnabled(cleanKey, true);
+
+            if (!_autoControlRunning)
+                StartAutoControl(5);
+
+            // Prevent infinite loop when triggered remotely from Website/Phone
+            if (string.Equals(_remoteDispatchingKey, cleanKey, StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            bool nextState = !IsLiveFeatureEnabled(cleanKey, false);
+            bool ok = await ToggleFeatureFromExeAsync(cleanKey, nextState);
+            if (ok)
+                LastKnownStates[cleanKey] = nextState;
+            else if (!string.IsNullOrEmpty(ActiveSessionToken))
+                return false;
+
+            return true;
+        }
+
+        // 🔄 Start automatic background sync (auto-registers all BindFunction keys to Auth &amp; applies live web/phone toggles!)
+        public static void StartAutoControl(int intervalSeconds = 5, Action onSessionTerminated = null)
+        {
+            if (_autoControlRunning) return;
+            _autoControlRunning = true;
+
+            _ = Task.Run(async () =&gt;
+            {
+                await SyncFeaturesAsync();
+                ApplyBoundCallbacks();
+
+                while (_autoControlRunning)
+                {
+                    await Task.Delay(Math.Max(3, intervalSeconds) * 1000);
+                    if (string.IsNullOrEmpty(ActiveSessionToken)) continue;
+
+                    var hb = await HeartbeatAsync();
+                    if (!hb.IsSuccess)
+                    {
+                        _autoControlRunning = false;
+                        onSessionTerminated?.Invoke();
+                        break;
+                    }
+                }
+            });
+        }
+
+        // 🔁 2-Way Toggle: Call inside a button click to sync button state back to the User/Dev Web Portal
+        public static async Task&lt;bool&gt; ToggleFeatureFromExeAsync(string featureKey, bool enable)
+        {
+            if (string.IsNullOrEmpty(ActiveSessionToken) || string.IsNullOrWhiteSpace(featureKey))
+                return false;
+
+            try
+            {
+                string cleanKey = featureKey.Trim();
+                string hwid = GetHardwareId();
+                string nonce = Guid.NewGuid().ToString("N");
+                long timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                string reqSig = ComputeHmacSha256(APP_SECRET, $"{timestamp}:{nonce}:{APP_SECRET}:{ActiveSessionToken}:{cleanKey}");
+
+                string jsonPayload = JsonSerializer.Serialize(new
+                {
+                    app_secret = APP_SECRET,
+                    session_token = ActiveSessionToken,
+                    hwid = hwid,
+                    feature_key = cleanKey,
+                    feature_value = enable,
+                    nonce = nonce,
+                    timestamp = timestamp,
+                    signature = reqSig
+                });
+
+                var response = await client.PostAsync(TOGGLE_URL, new StringContent(jsonPayload, Encoding.UTF8, "application/json"));
+                string body = await response.Content.ReadAsStringAsync();
+                using (JsonDocument doc = JsonDocument.Parse(body))
+                {
+                    var root = doc.RootElement;
+                    bool ok = root.TryGetProperty("success", out var sp) &amp;&amp; sp.GetBoolean();
+                    if (ok &amp;&amp; root.TryGetProperty("features", out var featProp))
+                    {
+                        CanonicalizeFeatures(featProp, out var featDict);
+                        LiveFeatures = featDict;
+                    }
+                    return ok;
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+    }
+}</code></pre>
+                    </div>
+
+                    <!-- SECTION 2: PASTE BUTTON CODE -->
+                    <div style="background: rgba(12, 4, 7, 0.9); border: 1px solid var(--border-glow); border-radius: 14px; padding: 22px; margin-bottom: 24px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
+                            <h3 style="font-size: 15px; color: var(--neon-green); font-weight: 700; display: flex; align-items: center; gap: 8px;">
+                                <span>🖱️</span> 2. Login Form Button Code (btnLogin_Click)
+                            </h3>
+                            <button class="btn-cyber btn-secondary" onclick="copyCodeBlock('code-button-handler')" style="width: auto; padding: 6px 16px; font-size: 12px;">📋 Copy Button Code</button>
+                        </div>
+                        <pre style="background: #090305; border: 1px solid rgba(16, 185, 129, 0.25); border-radius: 10px; padding: 18px; color: #e5e7eb; font-family: var(--font-mono); font-size: 12px; line-height: 1.5; max-height: 320px; overflow-y: auto;"><code id="code-button-handler">string username = User.Text.Trim();
+string password = Pass.Text.Trim();
+
+if (string.IsNullOrEmpty(username) || string.IsNullOrEmpty(password))
+{
+    label2.Text = "Please enter username and password.";
+    label2.ForeColor = System.Drawing.Color.Red;
+    return;
+}
+
+label2.Text = " Loading!!";
+label2.ForeColor = System.Drawing.Color.Gray;
+
+// 🔑 VENOM AUTH API To Customer Validate 
+VenomAuthResult result = await VenomAuth.ValidateCustomerAsync(username, password);
+
+if (result.IsSuccess)
+{
+    label2.Text = "Login successful!";
+    label2.ForeColor = System.Drawing.Color.Lime;
+
+    // Open your Main Cheat Form
+    Main ML = new Main(mainHandle);
+    ML.Show();
+    this.Hide();
+}
+else
+{
+    // Login success or failed
+    label2.Text = result.ErrorMessage ?? "Login failed!";
+    label2.ForeColor = System.Drawing.Color.Red;
+}</code></pre>
+                    </div>
+
+                    <!-- SECTION 3: CHEAT BUTTON AUTO-CONTROL CODE -->
+                    <div style="background: rgba(12, 4, 7, 0.9); border: 1px solid var(--border-glow); border-radius: 14px; padding: 22px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-wrap: wrap; gap: 10px;">
+                            <h3 style="font-size: 15px; color: #ff6b81; font-weight: 700; display: flex; align-items: center; gap: 8px;">
+                                <span>🎛️</span> 3. Cheat Button Auto-Register &amp; Remote ON/OFF Code
+                            </h3>
+                            <button class="btn-cyber btn-secondary" onclick="copyCodeBlock('code-button-autocontrol')" style="width: auto; padding: 6px 16px; font-size: 12px;">📋 Copy Auto-Control Code</button>
+                        </div>
+                        <p style="font-size: 12px; color: #cbd5e1; margin-bottom: 12px;">
+                            Add <code style="color: #ff6b81;">VenomAuth.AutoBindForm(this);</code> once in your Main Form — it automatically discovers ALL buttons &amp; toggle switches on your Form (even new ones added in future EXE builds!), pushes them to your <code style="color: #ff6b81;">APP_SECRET</code>, and syncs ON/OFF switches with the Web/Phone portals!
+                        </p>
+                        <pre style="background: #090305; border: 1px solid rgba(255, 36, 66, 0.28); border-radius: 10px; padding: 18px; color: #e5e7eb; font-family: var(--font-mono); font-size: 12px; line-height: 1.5; max-height: 360px; overflow-y: auto;"><code id="code-button-autocontrol">// ===============================================================
+// OPTION 1 (Recommended — ZERO hardcoding!):
+// Put this 1 line in your Main Form Load. Even if you add new buttons
+// later in Visual Studio, they will auto-load into Auth &amp; User panels!
+// (Set Tag = "venom_ignore" on any Close/Minimize button to skip it)
+// ===============================================================
+private void Main_Load(object sender, EventArgs e)
+{
+    VenomAuth.AutoBindForm(this);
+}
+
+// ===============================================================
+// OPTION 2 (Single Button Drop-in): Paste 1 line under an existing button
+// ===============================================================
+private async void btnMyFeature_Click(object sender, EventArgs e)
+{
+    // ...Your existing button code stays untouched here...
+
+    // 👇 Add ONLY this 1 line at the bottom (or top) of your button method!
+    if (!await VenomAuth.SyncButtonMethodAsync("my_feature", () =&gt; btnMyFeature_Click(sender, e))) return;
+}</code></pre>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ================= TAB: LOADER INTEGRATION ================= -->
+            <div id="tab-loader" class="tab-content non-reseller-only" style="display: none;">
+                <div class="content-card">
+                    <div class="card-header">
+                        <h2>💻 Client Loader REST API & Interactive Simulator</h2>
+                    </div>
+                    <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 20px;">
+                        Integrate your C++, C#, Python, or Rust cheat loader binary with VENOM AUTH REST API for secure HWID binding, maintenance mode checks, and subscription verification.
+                    </p>
+
+                    <!-- Interactive Live Loader Tester Simulator -->
+                    <div style="background: rgba(12, 4, 7, 0.9); border: 1px solid var(--border-glow); border-radius: 14px; padding: 24px; margin-bottom: 24px;">
+                        <h3 style="font-size: 16px; color: var(--neon-cyan); margin-bottom: 16px; display: flex; align-items: center; gap: 8px;">
+                            <span>🚀</span> Live Loader Validation Console Simulator
+                        </h3>
+                        <form id="sim-loader-form" onsubmit="runLoaderSimulation(event)">
+                            <div class="form-grid-2">
+                                <div class="form-group">
+                                    <label>Target App Secret</label>
+                                    <input type="text" id="sim-app-secret" class="input-cyber" placeholder="v_sec_..." required autocomplete="off">
+                                </div>
+                                <div class="form-group">
+                                    <label>Customer Username</label>
+                                    <input type="text" id="sim-user-name" class="input-cyber" placeholder="customer_username" required autocomplete="off">
+                                </div>
+                                <div class="form-group">
+                                    <label>Password</label>
+                                    <input type="password" id="sim-user-pass" class="input-cyber" placeholder="••••••••" required>
+                                </div>
+                                <div class="form-group">
+                                    <label>Hardware HWID Serial</label>
+                                    <input type="text" id="sim-user-hwid" class="input-cyber" value="CPU-7788-GPU-9900-MOTHER-X" required>
+                                </div>
+                            </div>
+                            <button type="submit" class="btn-cyber" style="width: auto; padding: 12px 28px;">⚡ Run Client Loader Test</button>
+                        </form>
+
+                        <!-- Simulated Cyber Terminal Console -->
+                        <div id="sim-console-card" style="display: none; margin-top: 20px; background: #090305; border: 1px solid var(--neon-red); border-radius: 10px; padding: 18px; font-family: var(--font-mono); font-size: 12px; box-shadow: 0 0 22px rgba(255, 36, 66, 0.2);">
+                            <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 8px; margin-bottom: 12px;">
+                                <span style="color: var(--neon-red); font-weight: 700;">[ VENOM AUTH HARDENED LOADER CORE v2.0 ]</span>
+                                <span style="font-size: 10px; color: #cbd5e1;" id="sim-time-stamp">STATUS: CONNECTING</span>
+                            </div>
+                            <div id="sim-console-output" style="min-height: 100px; max-height: 200px; overflow-y: auto; line-height: 1.6;">
+                                <!-- Console output lines injected here -->
+                            </div>
+                            <div style="margin-top: 12px; background: rgba(255,255,255,0.05); border-radius: 4px; height: 6px; overflow: hidden;">
+                                <div id="sim-progress-bar" style="width: 0%; height: 100%; background: linear-gradient(90deg, #ff2442, #fb7185); transition: width 0.3s ease;"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- REST API Endpoint Reference Payload -->
+                    <div style="background: rgba(12, 4, 7, 0.9); border: 1px solid var(--border-glow); border-radius: 12px; padding: 20px; font-family: var(--font-mono); font-size: 13px;">
+                        <span style="color: var(--neon-cyan); font-weight: 700;">POST</span> <span style="color: #fff;">/api/v1/client/validate</span><br><br>
+                        <span style="color: var(--text-muted);">// HTTP Payload Structure (JSON):</span><br>
+                        <span style="color: var(--neon-green);">{</span><br>
+                        &nbsp;&nbsp;<span style="color: #f59e0b;">"app_secret"</span>: <span style="color: var(--neon-cyan);">"v_sec_ext_cheat_core_9988776655"</span>,<br>
+                        &nbsp;&nbsp;<span style="color: #f59e0b;">"username"</span>: <span style="color: var(--neon-cyan);">"customer_username"</span>,<br>
+                        &nbsp;&nbsp;<span style="color: #f59e0b;">"password"</span>: <span style="color: var(--neon-cyan);">"customer_password"</span>,<br>
+                        &nbsp;&nbsp;<span style="color: #f59e0b;">"hwid"</span>: <span style="color: var(--neon-cyan);">"CPU-7788-GPU-9900-MOTHER-X"</span><br>
+                        <span style="color: var(--neon-green);}"></span>
+                    </div>
+                </div>
+            </div>
+
+        </div> <!-- /#dashboard-screen -->
+
+    </div> <!-- /.main-container -->
+
+    <div id="toast-container"></div>
+
+    <!-- Background Particle Engine & Preloader Script -->
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            // Website Preloader Loading Progress Controller
+            const preloader = document.getElementById('site-preloader');
+            const preloaderBar = document.getElementById('preloader-bar');
+            const preloaderText = document.getElementById('preloader-text');
+            const preloaderPercent = document.getElementById('preloader-percent');
+
+            // Preloader Dedicated Matrix Particle Canvas Engine
+            const pCanvas = document.getElementById('preloader-canvas');
+            if (pCanvas) {
+                const pCtx = pCanvas.getContext('2d');
+                pCanvas.width = window.innerWidth;
+                pCanvas.height = window.innerHeight;
+
+                const pParticles = [];
+                for (let i = 0; i < 50; i++) {
+                    pParticles.push({
+                        x: Math.random() * pCanvas.width,
+                        y: Math.random() * pCanvas.height,
+                        vx: (Math.random() - 0.5) * 1.2,
+                        vy: (Math.random() - 0.5) * 1.2,
+                        radius: Math.random() * 2.5 + 1,
+                        color: Math.random() > 0.5 ? 'rgba(255, 36, 66, 0.65)' : 'rgba(251, 113, 133, 0.55)'
+                    });
+                }
+
+                function drawPreloaderParticles() {
+                    if (!preloader || preloader.style.visibility === 'hidden') return;
+                    pCtx.clearRect(0, 0, pCanvas.width, pCanvas.height);
+                    for (let p of pParticles) {
+                        p.x += p.vx;
+                        p.y += p.vy;
+                        if (p.x < 0 || p.x > pCanvas.width) p.vx *= -1;
+                        if (p.y < 0 || p.y > pCanvas.height) p.vy *= -1;
+
+                        pCtx.beginPath();
+                        pCtx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+                        pCtx.fillStyle = p.color;
+                        pCtx.fill();
+                    }
+                    requestAnimationFrame(drawPreloaderParticles);
+                }
+                drawPreloaderParticles();
+            }
+
+            if (preloader && preloaderBar && preloaderText) {
+                let progress = 0;
+                const stages = [
+                    { pct: 25, text: 'CONNECTING TO VENOM CORE...' },
+                    { pct: 55, text: 'LOADING CRYPTOGRAPHIC KEYS...' },
+                    { pct: 85, text: 'INITIALIZING SECURITY POLICIES...' },
+                    { pct: 100, text: 'AUTHENTICATION CORE READY!' }
+                ];
+                let currentStageIndex = 0;
+
+                const loaderInterval = setInterval(() => {
+                    progress += Math.floor(Math.random() * 12) + 6;
+                    if (progress > 100) progress = 100;
+
+                    preloaderBar.style.width = progress + '%';
+                    if (preloaderPercent) preloaderPercent.innerText = progress + '%';
+
+                    if (currentStageIndex < stages.length && progress >= stages[currentStageIndex].pct) {
+                        preloaderText.innerText = stages[currentStageIndex].text;
+                        currentStageIndex++;
+                    }
+
+                    if (progress >= 100) {
+                        clearInterval(loaderInterval);
+                        setTimeout(() => {
+                            preloader.style.opacity = '0';
+                            preloader.style.visibility = 'hidden';
+                            preloader.style.display = 'none';
+                            if (typeof showAuthScreen === 'function') {
+                                if (!authToken || !localStorage.getItem('venom_token')) {
+                                    showAuthScreen();
+                                } else if (typeof showDashboard === 'function') {
+                                    showDashboard();
+                                }
+                            } else {
+                                const authScreen = document.getElementById('auth-screen');
+                                if (authScreen) authScreen.style.display = 'block';
+                            }
+                        }, 400);
+                    }
+                }, 100);
+            }
+
+            const canvas = document.getElementById('particles-canvas');
+            if (!canvas) return;
+            const ctx = canvas.getContext('2d');
+
+            function resizeCanvas() {
+                canvas.width = window.innerWidth;
+                canvas.height = window.innerHeight;
+            }
+            resizeCanvas();
+            window.addEventListener('resize', resizeCanvas);
+
+            const particles = [];
+            const particleCount = Math.min(60, Math.floor(window.innerWidth / 20));
+
+            for (let i = 0; i < particleCount; i++) {
+                particles.push({
+                    x: Math.random() * canvas.width,
+                    y: Math.random() * canvas.height,
+                    vx: (Math.random() - 0.5) * 0.6,
+                    vy: (Math.random() - 0.5) * 0.6,
+                    radius: Math.random() * 2 + 1,
+                    color: Math.random() > 0.5 ? 'rgba(255, 36, 66, 0.45)' : 'rgba(251, 113, 133, 0.35)'
+                });
+            }
+
+            function animateParticles() {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+                for (let i = 0; i < particles.length; i++) {
+                    let p = particles[i];
+                    p.x += p.vx;
+                    p.y += p.vy;
+
+                    if (p.x < 0 || p.x > canvas.width) p.vx *= -1;
+                    if (p.y < 0 || p.y > canvas.height) p.vy *= -1;
+
+                    ctx.beginPath();
+                    ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+                    ctx.fillStyle = p.color;
+                    ctx.fill();
+
+                    for (let j = i + 1; j < particles.length; j++) {
+                        let p2 = particles[j];
+                        let dx = p.x - p2.x;
+                        let dy = p.y - p2.y;
+                        let dist = Math.sqrt(dx * dx + dy * dy);
+
+                        if (dist < 120) {
+                            ctx.beginPath();
+                            ctx.moveTo(p.x, p.y);
+                            ctx.lineTo(p2.x, p2.y);
+                            ctx.strokeStyle = `rgba(255, 36, 66, ${0.16 * (1 - dist / 120)})`;
+                            ctx.lineWidth = 0.5;
+                            ctx.stroke();
+                        }
+                    }
+                }
+                requestAnimationFrame(animateParticles);
+            }
+            animateParticles();
+        });
+    </script>
+
+    <!-- Core App Controller Script (Fallback for Root and Subdirectory) -->
+    <script src="app.js"></script>
+    <script src="js/app.js"></script>
+
+</body>
+</html>

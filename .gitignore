@@ -1,0 +1,4 @@
+node_modules/
+venom_auth.db
+.venom_jwt_secret
+.env
