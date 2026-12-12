@@ -1798,20 +1798,23 @@ namespace AotForms // 🚨 ඔබේ Project Namespace එක (BYTES / AotForms)
             AllowAutoRedirect = false
         })
         {
-            Timeout = TimeSpan.FromSeconds(15)
+            Timeout = TimeSpan.FromSeconds(30)
         };
 
-        // 🔑 Core Application Secret Key (Portal -> Applications &amp; Secrets වෙතින් copy කරගන්න)
+        // 🔑 Core Application Secret Key (Portal -&gt; Applications &amp; Secrets වෙතින් copy කරගන්න)
         private const string APP_SECRET = "YOUR_APP_SECRET_HERE";
 
         // 📌 Client EXE Version (Web Portal එකෙහි ඇති Application Version එකට සමාන විය යුතුය!)
         private const string APP_VERSION = "1.0.0";
 
         // 🌐 Hardened Cloud API URLs
-        private const string API_URL = "https://venomauth.onrender.com/api/v1/client/validate";
-        private const string SYNC_URL = "https://venomauth.onrender.com/api/v1/client/sync-features";
-        private const string HEARTBEAT_URL = "https://venomauth.onrender.com/api/v1/client/heartbeat";
-        private const string TOGGLE_URL = "https://venomauth.onrender.com/api/v1/client/toggle-feature";
+        private const string CHALLENGE_URL = "https://venomauth-8he9.onrender.com/api/v1/client/challenge";
+        private const string API_URL = "https://venomauth-8he9.onrender.com/api/v1/client/validate";
+        private const string SYNC_URL = "https://venomauth-8he9.onrender.com/api/v1/client/sync-features";
+        private const string SYNC_STATES_URL = "https://venomauth-8he9.onrender.com/api/v1/client/sync-user-states";
+        private const string HEARTBEAT_URL = "https://venomauth-8he9.onrender.com/api/v1/client/heartbeat";
+        private const string TOGGLE_URL = "https://venomauth-8he9.onrender.com/api/v1/client/toggle-feature";
+        private const string LOGOUT_URL = "https://venomauth-8he9.onrender.com/api/v1/client/logout";
 
         public static string ActiveSessionToken { get; private set; } = "";
         public static Dictionary&lt;string, JsonElement&gt; LiveFeatures { get; private set; } = new Dictionary&lt;string, JsonElement&gt;();
@@ -1819,7 +1822,8 @@ namespace AotForms // 🚨 ඔබේ Project Namespace එක (BYTES / AotForms)
         private static readonly Dictionary&lt;string, Action&lt;bool&gt;&gt; FeatureCallbacks = new Dictionary&lt;string, Action&lt;bool&gt;&gt;(StringComparer.OrdinalIgnoreCase);
         private static readonly Dictionary&lt;string, Action&gt; MethodCallbacks = new Dictionary&lt;string, Action&gt;(StringComparer.OrdinalIgnoreCase);
         private static readonly Dictionary&lt;string, bool&gt; LastKnownStates = new Dictionary&lt;string, bool&gt;(StringComparer.OrdinalIgnoreCase);
-        private static readonly Dictionary&lt;string, Tuple&lt;object, PropertyInfo, MethodInfo&gt;&gt; AutoBoundControls = new Dictionary&lt;string, Tuple&lt;object, PropertyInfo, MethodInfo&gt;&gt;(StringComparer.OrdinalIgnoreCase);
+        private static readonly Dictionary&lt;string, string&gt; LastActionTriggers = new Dictionary&lt;string, string&gt;(StringComparer.OrdinalIgnoreCase);
+        private static readonly Dictionary&lt;string, Tuple&lt;object, PropertyInfo, MethodInfo, bool&gt;&gt; AutoBoundControls = new Dictionary&lt;string, Tuple&lt;object, PropertyInfo, MethodInfo, bool&gt;&gt;(StringComparer.OrdinalIgnoreCase);
         private static readonly HashSet&lt;string&gt; IgnoredControlNames = new HashSet&lt;string&gt;(StringComparer.OrdinalIgnoreCase)
         {
             "close", "exit", "minimize", "maximize", "min", "max", "hide", "back", "login", "register", "logout", "x", "ok", "cancel"
@@ -1827,15 +1831,17 @@ namespace AotForms // 🚨 ඔබේ Project Namespace එක (BYTES / AotForms)
         private static SynchronizationContext _uiContext = null;
         private static string _remoteDispatchingKey = null;
         private static bool _autoControlRunning = false;
+        private static long _clockOffsetMs = 0;
+        private static bool _clockSynced = false;
 
         // ⚡ Auto-Register EXE Functions (Call before ValidateCustomerAsync so they auto-appear in Customer &amp; Dev portals!)
         public static void RegisterFunctions(params string[] featureKeys)
         {
             foreach (var key in featureKeys)
-                RegisterToggle(key, true, "Auto-synced from EXE", true);
+                RegisterToggle(key, false, "Auto-synced from EXE", true);
         }
 
-        public static void RegisterToggle(string key, bool defaultOn = true, string description = "Auto-synced from EXE", bool allowUserControl = true)
+        public static void RegisterToggle(string key, bool defaultOn = false, string description = "Auto-synced from EXE", bool allowUserControl = true)
         {
             if (string.IsNullOrWhiteSpace(key)) return;
             RegisteredFeatures.RemoveAll(f =&gt; f.key == key.Trim());
@@ -1844,6 +1850,20 @@ namespace AotForms // 🚨 ඔබේ Project Namespace එක (BYTES / AotForms)
                 key = key.Trim(),
                 type = "boolean",
                 value = defaultOn ? "true" : "false",
+                description = description ?? "",
+                user_controllable = allowUserControl ? 1 : 0
+            });
+        }
+
+        public static void RegisterAction(string key, string description = "Auto-synced Load button", bool allowUserControl = true)
+        {
+            if (string.IsNullOrWhiteSpace(key)) return;
+            RegisteredFeatures.RemoveAll(f =&gt; f.key == key.Trim());
+            RegisteredFeatures.Add(new VenomFeatureDef
+            {
+                key = key.Trim(),
+                type = "action",
+                value = "idle",
                 description = description ?? "",
                 user_controllable = allowUserControl ? 1 : 0
             });
@@ -1947,6 +1967,32 @@ namespace AotForms // 🚨 ඔබේ Project Namespace එක (BYTES / AotForms)
             return JsonSerializer.Serialize(sorted);
         }
 
+        // 🕒 Auto-Sync Server Clock (Prevents PC Clock-Skew / TIMESTAMP_EXPIRED errors!)
+        private static long GetSyncedUnixMs() =&gt; DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + Interlocked.Read(ref _clockOffsetMs);
+
+        public static async Task SyncServerClockAsync(bool force = false)
+        {
+            if (_clockSynced &amp;&amp; !force) return;
+            try
+            {
+                long localBefore = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                var res = await client.GetAsync(CHALLENGE_URL);
+                if (!res.IsSuccessStatusCode) return;
+                long localAfter = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                string json = await res.Content.ReadAsStringAsync();
+                using (JsonDocument doc = JsonDocument.Parse(json))
+                {
+                    if (doc.RootElement.TryGetProperty("server_time", out var stProp) &amp;&amp; stProp.TryGetInt64(out long serverTime))
+                    {
+                        long midLocal = localBefore + ((localAfter - localBefore) / 2);
+                        Interlocked.Exchange(ref _clockOffsetMs, serverTime - midLocal);
+                        _clockSynced = true;
+                    }
+                }
+            }
+            catch { }
+        }
+
         // 🚀 Call in Form1_Load (or Program.Main) to auto-load EXE functions into Dev &amp; User portals immediately when EXE starts!
         public static async Task&lt;bool&gt; SyncFeaturesAsync(params string[] featureKeys)
         {
@@ -1954,28 +2000,101 @@ namespace AotForms // 🚨 ඔබේ Project Namespace එක (BYTES / AotForms)
                 RegisterFunctions(featureKeys);
             if (RegisteredFeatures.Count == 0) return false;
 
-            try
-            {
-                string nonce = Guid.NewGuid().ToString("N");
-                long timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-                string reqSig = ComputeHmacSha256(APP_SECRET, $"{timestamp}:{nonce}:{APP_SECRET}:sync");
+            await SyncServerClockAsync();
 
-                string jsonPayload = JsonSerializer.Serialize(new
+            for (int attempt = 0; attempt &lt; 2; attempt++)
+            {
+                try
                 {
-                    app_secret = APP_SECRET,
-                    nonce = nonce,
-                    timestamp = timestamp,
-                    signature = reqSig,
-                    available_features = RegisteredFeatures
-                });
+                    string nonce = Guid.NewGuid().ToString("N");
+                    long timestamp = GetSyncedUnixMs();
+                    string reqSig = ComputeHmacSha256(APP_SECRET, $"{timestamp}:{nonce}:{APP_SECRET}:sync");
 
-                var response = await client.PostAsync(SYNC_URL, new StringContent(jsonPayload, Encoding.UTF8, "application/json"));
-                return response.IsSuccessStatusCode;
+                    string jsonPayload = JsonSerializer.Serialize(new
+                    {
+                        app_secret = APP_SECRET,
+                        nonce = nonce,
+                        timestamp = timestamp,
+                        signature = reqSig,
+                        available_features = RegisteredFeatures
+                    });
+
+                    var response = await client.PostAsync(SYNC_URL, new StringContent(jsonPayload, Encoding.UTF8, "application/json"));
+                    if (response.IsSuccessStatusCode) return true;
+                    string errBody = await response.Content.ReadAsStringAsync();
+                    if (attempt == 0 &amp;&amp; errBody.Contains("TIMESTAMP_EXPIRED"))
+                    {
+                        await SyncServerClockAsync(true);
+                        continue;
+                    }
+                    return false;
+                }
+                catch
+                {
+                    return false;
+                }
             }
-            catch
-            {
+            return false;
+        }
+
+        // 📊 Push current EXE UI button/switch states so Web Portal reflects real ON/OFF/Idle states on startup!
+        public static async Task&lt;bool&gt; SyncInitialButtonStatesAsync(Dictionary&lt;string, object&gt; states, bool resetMissing = true)
+        {
+            if (string.IsNullOrEmpty(ActiveSessionToken) || states == null || states.Count == 0)
                 return false;
+
+            await SyncServerClockAsync();
+            for (int attempt = 0; attempt &lt; 2; attempt++)
+            {
+                try
+                {
+                    string hwid = GetHardwareId();
+                    string nonce = Guid.NewGuid().ToString("N");
+                    long timestamp = GetSyncedUnixMs();
+                    string reqSig = ComputeHmacSha256(APP_SECRET, $"{timestamp}:{nonce}:{APP_SECRET}:{ActiveSessionToken}:states");
+
+                    string jsonPayload = JsonSerializer.Serialize(new
+                    {
+                        app_secret = APP_SECRET,
+                        session_token = ActiveSessionToken,
+                        hwid = hwid,
+                        nonce = nonce,
+                        timestamp = timestamp,
+                        signature = reqSig,
+                        states = states,
+                        reset_missing = resetMissing
+                    });
+
+                    var response = await client.PostAsync(SYNC_STATES_URL, new StringContent(jsonPayload, Encoding.UTF8, "application/json"));
+                    string body = await response.Content.ReadAsStringAsync();
+                    using (JsonDocument doc = JsonDocument.Parse(body))
+                    {
+                        var root = doc.RootElement;
+                        bool ok = root.TryGetProperty("success", out var sp) &amp;&amp; sp.GetBoolean();
+                        if (!ok)
+                        {
+                            string code = root.TryGetProperty("code", out var cp) ? cp.GetString() : "";
+                            if (attempt == 0 &amp;&amp; code == "TIMESTAMP_EXPIRED")
+                            {
+                                await SyncServerClockAsync(true);
+                                continue;
+                            }
+                            return false;
+                        }
+                        if (root.TryGetProperty("features", out var featProp))
+                        {
+                            CanonicalizeFeatures(featProp, out var featDict);
+                            LiveFeatures = featDict;
+                        }
+                        return true;
+                    }
+                }
+                catch
+                {
+                    return false;
+                }
             }
+            return false;
         }
 
         public static async Task&lt;VenomAuthResult&gt; ValidateCustomerAsync(string username, string password)
@@ -1983,151 +2102,175 @@ namespace AotForms // 🚨 ඔබේ Project Namespace එක (BYTES / AotForms)
             if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password))
                 return new VenomAuthResult { IsSuccess = false, ErrorMessage = "Please enter username and password." };
 
-            try
+            await SyncServerClockAsync();
+
+            for (int attempt = 0; attempt &lt; 2; attempt++)
             {
-                string cleanUser = username.Trim();
-                string hwid = GetHardwareId();
-                string nonce = Guid.NewGuid().ToString("N");
-                long timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-
-                string reqSigPayload = $"{timestamp}:{nonce}:{APP_SECRET}:{cleanUser}:{hwid}";
-                string reqSignature = ComputeHmacSha256(APP_SECRET, reqSigPayload);
-
-                string jsonPayload = JsonSerializer.Serialize(new
+                try
                 {
-                    app_secret = APP_SECRET,
-                    username = cleanUser,
-                    password = password.Trim(),
-                    hwid = hwid,
-                    app_version = APP_VERSION,
-                    nonce = nonce,
-                    timestamp = timestamp,
-                    signature = reqSignature,
-                    available_features = RegisteredFeatures
-                });
+                    string cleanUser = username.Trim();
+                    string hwid = GetHardwareId();
+                    string nonce = Guid.NewGuid().ToString("N");
+                    long timestamp = GetSyncedUnixMs();
 
-                var content = new StringContent(jsonPayload, Encoding.UTF8, "application/json");
-                HttpResponseMessage response = await client.PostAsync(API_URL, content);
-                string responseString = await response.Content.ReadAsStringAsync();
+                    string reqSigPayload = $"{timestamp}:{nonce}:{APP_SECRET}:{cleanUser}:{hwid}";
+                    string reqSignature = ComputeHmacSha256(APP_SECRET, reqSigPayload);
 
-                using (JsonDocument doc = JsonDocument.Parse(responseString))
-                {
-                    JsonElement root = doc.RootElement;
-                    bool success = root.TryGetProperty("success", out JsonElement succProp) &amp;&amp; succProp.GetBoolean();
-                    if (!success)
+                    string jsonPayload = JsonSerializer.Serialize(new
                     {
-                        string err = root.TryGetProperty("error", out var errProp) ? errProp.GetString() : "Authentication Denied";
-                        return new VenomAuthResult { IsSuccess = false, ErrorMessage = err };
+                        app_secret = APP_SECRET,
+                        username = cleanUser,
+                        password = password.Trim(),
+                        hwid = hwid,
+                        app_version = APP_VERSION,
+                        nonce = nonce,
+                        timestamp = timestamp,
+                        signature = reqSignature,
+                        available_features = RegisteredFeatures
+                    });
+
+                    var content = new StringContent(jsonPayload, Encoding.UTF8, "application/json");
+                    HttpResponseMessage response = await client.PostAsync(API_URL, content);
+                    string responseString = await response.Content.ReadAsStringAsync();
+
+                    using (JsonDocument doc = JsonDocument.Parse(responseString))
+                    {
+                        JsonElement root = doc.RootElement;
+                        bool success = root.TryGetProperty("success", out JsonElement succProp) &amp;&amp; succProp.GetBoolean();
+                        if (!success)
+                        {
+                            string errCode = root.TryGetProperty("code", out var cp) ? cp.GetString() : "";
+                            if (attempt == 0 &amp;&amp; errCode == "TIMESTAMP_EXPIRED")
+                            {
+                                await SyncServerClockAsync(true);
+                                continue;
+                            }
+                            string err = root.TryGetProperty("error", out var errProp) ? errProp.GetString() : "Authentication Denied";
+                            return new VenomAuthResult { IsSuccess = false, ErrorMessage = err };
+                        }
+
+                        string code = root.GetProperty("code").GetString();
+                        string resNonce = root.GetProperty("nonce").GetString();
+                        long resTs = root.GetProperty("timestamp").GetInt64();
+                        string resSig = root.GetProperty("signature").GetString();
+
+                        var dataProp = root.GetProperty("data");
+                        string resUser = dataProp.GetProperty("username").GetString();
+                        string expiry = dataProp.GetProperty("sub_expires_at").GetString();
+                        string version = dataProp.GetProperty("app_version").GetString();
+                        string token = dataProp.GetProperty("session_token").GetString();
+
+                        Dictionary&lt;string, JsonElement&gt; featDict;
+                        string featCanonical = dataProp.TryGetProperty("features", out var featProp)
+                            ? CanonicalizeFeatures(featProp, out featDict)
+                            : CanonicalizeFeatures(default, out featDict);
+
+                        long nowMs = GetSyncedUnixMs();
+                        if (resNonce != nonce || Math.Abs(nowMs - resTs) &gt; 300000)
+                            return new VenomAuthResult { IsSuccess = false, ErrorMessage = "Security Alert: Replay / Fake Server Detected!" };
+
+                        string expectedSigPayload = $"true|{code}|{resUser}|{hwid}|{expiry}|{version}|{token}|{resNonce}|{resTs}|{featCanonical}";
+                        string expectedSig = ComputeHmacSha256(APP_SECRET, expectedSigPayload);
+
+                        if (!FixedTimeEqualsHex(resSig?.ToLowerInvariant(), expectedSig))
+                            return new VenomAuthResult { IsSuccess = false, ErrorMessage = "Security Alert: Invalid Server Signature!" };
+
+                        ActiveSessionToken = token;
+                        LiveFeatures = featDict;
+
+                        return new VenomAuthResult
+                        {
+                            IsSuccess = true,
+                            ExpiryDate = expiry,
+                            SessionToken = token,
+                            Features = featDict
+                        };
                     }
-
-                    string code = root.GetProperty("code").GetString();
-                    string resNonce = root.GetProperty("nonce").GetString();
-                    long resTs = root.GetProperty("timestamp").GetInt64();
-                    string resSig = root.GetProperty("signature").GetString();
-
-                    var dataProp = root.GetProperty("data");
-                    string resUser = dataProp.GetProperty("username").GetString();
-                    string expiry = dataProp.GetProperty("sub_expires_at").GetString();
-                    string version = dataProp.GetProperty("app_version").GetString();
-                    string token = dataProp.GetProperty("session_token").GetString();
-
-                    Dictionary&lt;string, JsonElement&gt; featDict;
-                    string featCanonical = dataProp.TryGetProperty("features", out var featProp)
-                        ? CanonicalizeFeatures(featProp, out featDict)
-                        : CanonicalizeFeatures(default, out featDict);
-
-                    long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-                    if (resNonce != nonce || Math.Abs(nowMs - resTs) &gt; 120000)
-                        return new VenomAuthResult { IsSuccess = false, ErrorMessage = "Security Alert: Replay / Fake Server Detected!" };
-
-                    string expectedSigPayload = $"true|{code}|{resUser}|{hwid}|{expiry}|{version}|{token}|{resNonce}|{resTs}|{featCanonical}";
-                    string expectedSig = ComputeHmacSha256(APP_SECRET, expectedSigPayload);
-
-                    if (!FixedTimeEqualsHex(resSig?.ToLowerInvariant(), expectedSig))
-                        return new VenomAuthResult { IsSuccess = false, ErrorMessage = "Security Alert: Invalid Server Signature!" };
-
-                    ActiveSessionToken = token;
-                    LiveFeatures = featDict;
-
-                    return new VenomAuthResult
-                    {
-                        IsSuccess = true,
-                        ExpiryDate = expiry,
-                        SessionToken = token,
-                        Features = featDict
-                    };
+                }
+                catch
+                {
+                    return new VenomAuthResult { IsSuccess = false, ErrorMessage = "Server Connection Error! Ensure server is running." };
                 }
             }
-            catch
-            {
-                return new VenomAuthResult { IsSuccess = false, ErrorMessage = "Server Connection Error! Ensure server is running." };
-            }
+            return new VenomAuthResult { IsSuccess = false, ErrorMessage = "Authentication failed after clock retry." };
         }
 
-        // 🔄 Optional: Call every 30-60s in a background Timer to live-sync EXE features &amp; detect bans!
+        // 🔄 Optional: Call every 5-30s in a background Timer to live-sync EXE features &amp; detect bans!
         public static async Task&lt;VenomAuthResult&gt; HeartbeatAsync()
         {
             if (string.IsNullOrEmpty(ActiveSessionToken))
                 return new VenomAuthResult { IsSuccess = false, ErrorMessage = "Not authenticated." };
 
-            try
+            await SyncServerClockAsync();
+
+            for (int attempt = 0; attempt &lt; 2; attempt++)
             {
-                string hwid = GetHardwareId();
-                string nonce = Guid.NewGuid().ToString("N");
-                long timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-                string reqSig = ComputeHmacSha256(APP_SECRET, $"{timestamp}:{nonce}:{APP_SECRET}:{ActiveSessionToken}:{hwid}");
-
-                string jsonPayload = JsonSerializer.Serialize(new
+                try
                 {
-                    app_secret = APP_SECRET,
-                    session_token = ActiveSessionToken,
-                    hwid = hwid,
-                    nonce = nonce,
-                    timestamp = timestamp,
-                    signature = reqSig
-                });
+                    string hwid = GetHardwareId();
+                    string nonce = Guid.NewGuid().ToString("N");
+                    long timestamp = GetSyncedUnixMs();
+                    string reqSig = ComputeHmacSha256(APP_SECRET, $"{timestamp}:{nonce}:{APP_SECRET}:{ActiveSessionToken}:{hwid}");
 
-                var response = await client.PostAsync(HEARTBEAT_URL, new StringContent(jsonPayload, Encoding.UTF8, "application/json"));
-                string body = await response.Content.ReadAsStringAsync();
-
-                using (JsonDocument doc = JsonDocument.Parse(body))
-                {
-                    var root = doc.RootElement;
-                    bool success = root.TryGetProperty("success", out var sp) &amp;&amp; sp.GetBoolean();
-                    if (!success)
+                    string jsonPayload = JsonSerializer.Serialize(new
                     {
-                        string err = root.TryGetProperty("error", out var ep) ? ep.GetString() : "Session terminated.";
-                        return new VenomAuthResult { IsSuccess = false, ErrorMessage = err };
+                        app_secret = APP_SECRET,
+                        session_token = ActiveSessionToken,
+                        hwid = hwid,
+                        nonce = nonce,
+                        timestamp = timestamp,
+                        signature = reqSig
+                    });
+
+                    var response = await client.PostAsync(HEARTBEAT_URL, new StringContent(jsonPayload, Encoding.UTF8, "application/json"));
+                    string body = await response.Content.ReadAsStringAsync();
+
+                    using (JsonDocument doc = JsonDocument.Parse(body))
+                    {
+                        var root = doc.RootElement;
+                        bool success = root.TryGetProperty("success", out var sp) &amp;&amp; sp.GetBoolean();
+                        if (!success)
+                        {
+                            string errCode = root.TryGetProperty("code", out var cp) ? cp.GetString() : "";
+                            if (attempt == 0 &amp;&amp; errCode == "TIMESTAMP_EXPIRED")
+                            {
+                                await SyncServerClockAsync(true);
+                                continue;
+                            }
+                            string err = root.TryGetProperty("error", out var ep) ? ep.GetString() : "Session terminated.";
+                            return new VenomAuthResult { IsSuccess = false, ErrorMessage = err };
+                        }
+
+                        string code = root.GetProperty("code").GetString();
+                        string resNonce = root.GetProperty("nonce").GetString();
+                        long resTs = root.GetProperty("timestamp").GetInt64();
+                        string resSig = root.GetProperty("signature").GetString();
+                        var dataProp = root.GetProperty("data");
+                        string resUser = dataProp.GetProperty("username").GetString();
+                        string expiry = dataProp.GetProperty("sub_expires_at").GetString();
+                        string version = dataProp.GetProperty("app_version").GetString();
+
+                        string featCanonical = CanonicalizeFeatures(dataProp.GetProperty("features"), out var featDict);
+                        string expectedSig = ComputeHmacSha256(APP_SECRET, $"true|{code}|{resUser}|{hwid}|{expiry}|{version}|{ActiveSessionToken}|{resNonce}|{resTs}|{featCanonical}");
+
+                        if (resNonce != nonce || Math.Abs(GetSyncedUnixMs() - resTs) &gt; 300000 || !FixedTimeEqualsHex(resSig?.ToLowerInvariant(), expectedSig))
+                            return new VenomAuthResult { IsSuccess = false, ErrorMessage = "Tampered heartbeat response!" };
+
+                        LiveFeatures = featDict;
+                        ApplyBoundCallbacks();
+                        return new VenomAuthResult { IsSuccess = true, ExpiryDate = expiry, SessionToken = ActiveSessionToken, Features = featDict };
                     }
-
-                    string code = root.GetProperty("code").GetString();
-                    string resNonce = root.GetProperty("nonce").GetString();
-                    long resTs = root.GetProperty("timestamp").GetInt64();
-                    string resSig = root.GetProperty("signature").GetString();
-                    var dataProp = root.GetProperty("data");
-                    string resUser = dataProp.GetProperty("username").GetString();
-                    string expiry = dataProp.GetProperty("sub_expires_at").GetString();
-                    string version = dataProp.GetProperty("app_version").GetString();
-
-                    string featCanonical = CanonicalizeFeatures(dataProp.GetProperty("features"), out var featDict);
-                    string expectedSig = ComputeHmacSha256(APP_SECRET, $"true|{code}|{resUser}|{hwid}|{expiry}|{version}|{ActiveSessionToken}|{resNonce}|{resTs}|{featCanonical}");
-
-                    if (resNonce != nonce || !FixedTimeEqualsHex(resSig?.ToLowerInvariant(), expectedSig))
-                        return new VenomAuthResult { IsSuccess = false, ErrorMessage = "Tampered heartbeat response!" };
-
-                    LiveFeatures = featDict;
-                    ApplyBoundCallbacks();
-                    return new VenomAuthResult { IsSuccess = true, ExpiryDate = expiry, SessionToken = ActiveSessionToken, Features = featDict };
+                }
+                catch
+                {
+                    return new VenomAuthResult { IsSuccess = false, ErrorMessage = "Heartbeat network error." };
                 }
             }
-            catch
-            {
-                return new VenomAuthResult { IsSuccess = false, ErrorMessage = "Heartbeat network error." };
-            }
+            return new VenomAuthResult { IsSuccess = false, ErrorMessage = "Heartbeat clock sync error." };
         }
 
         // 🎛️ Bind any EXE Cheat Button / Function for Zero-Config Auto-Sync + Remote ON/OFF Control!
-        public static void BindFunction(string featureKey, Action&lt;bool&gt; onToggle, bool defaultOn = true, string description = "EXE Button Function")
+        public static void BindFunction(string featureKey, Action&lt;bool&gt; onToggle, bool defaultOn = false, string description = "EXE Button Function")
         {
             if (string.IsNullOrWhiteSpace(featureKey)) return;
             string cleanKey = featureKey.Trim();
@@ -2176,6 +2319,38 @@ namespace AotForms // 🚨 ඔබේ Project Namespace එක (BYTES / AotForms)
             foreach (var kv in AutoBoundControls)
             {
                 string key = kv.Key;
+                object ctrl = kv.Value.Item1;
+                PropertyInfo checkedProp = kv.Value.Item2;
+                MethodInfo performClick = kv.Value.Item3;
+                bool isAction = kv.Value.Item4;
+
+                if (isAction)
+                {
+                    string rawVal = GetLiveFeatureString(key, "idle");
+                    if (!rawVal.StartsWith("trigger:", StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    if (LastActionTriggers.TryGetValue(key, out string lastTrig) &amp;&amp; lastTrig == rawVal)
+                        continue;
+
+                    LastActionTriggers[key] = rawVal;
+
+                    void TriggerLoadControl()
+                    {
+                        _remoteDispatchingKey = key;
+                        try { performClick?.Invoke(ctrl, null); }
+                        catch { }
+                        finally { _remoteDispatchingKey = null; }
+                        _ = ToggleFeatureFromExeAsync(key, "loaded");
+                    }
+
+                    if (_uiContext != null)
+                        _uiContext.Post(_ =&gt; TriggerLoadControl(), null);
+                    else
+                        TriggerLoadControl();
+                    continue;
+                }
+
                 bool current = IsLiveFeatureEnabled(key, false);
                 if (!LastKnownStates.TryGetValue(key, out bool prev))
                 {
@@ -2185,9 +2360,6 @@ namespace AotForms // 🚨 ඔබේ Project Namespace එක (BYTES / AotForms)
                 if (prev == current) continue;
 
                 LastKnownStates[key] = current;
-                object ctrl = kv.Value.Item1;
-                PropertyInfo checkedProp = kv.Value.Item2;
-                MethodInfo performClick = kv.Value.Item3;
 
                 void ApplyToControl()
                 {
@@ -2210,7 +2382,7 @@ namespace AotForms // 🚨 ඔබේ Project Namespace එක (BYTES / AotForms)
             }
         }
 
-        // 🤖 ZERO-CONFIG AUTO-DISCOVERY: Scans your entire Form and auto-registers ALL buttons &amp; toggles!
+        // 🤖 ZERO-CONFIG AUTO-DISCOVERY: Scans your entire Form, handles Load action buttons + toggles, syncs initial UI states, &amp; auto-logs out on close!
         public static void AutoBindForm(object form, int syncIntervalSeconds = 5)
         {
             if (form == null) return;
@@ -2219,14 +2391,49 @@ namespace AotForms // 🚨 ඔබේ Project Namespace එක (BYTES / AotForms)
 
             ScanControlsRecursive(form);
 
+            // Auto-mark EXE offline in Customer Web Portal when Form closes
+            try
+            {
+                var closeEv = form.GetType().GetEvent("FormClosing") ?? form.GetType().GetEvent("Closing");
+                if (closeEv != null)
+                {
+                    Delegate handler = Delegate.CreateDelegate(
+                        closeEv.EventHandlerType,
+                        typeof(VenomAuth).GetMethod(nameof(OnBoundFormClosing), BindingFlags.NonPublic | BindingFlags.Static)
+                    );
+                    closeEv.AddEventHandler(form, handler);
+                }
+            }
+            catch { }
+
             _ = Task.Run(async () =&gt;
             {
                 await SyncFeaturesAsync();
+
+                var initialStates = new Dictionary&lt;string, object&gt;();
                 foreach (var kv in AutoBoundControls)
-                    LastKnownStates[kv.Key] = IsLiveFeatureEnabled(kv.Key, true);
+                {
+                    if (kv.Value.Item4)
+                    {
+                        initialStates[kv.Key] = "idle";
+                        LastActionTriggers[kv.Key] = "";
+                    }
+                    else
+                    {
+                        bool uiChecked = kv.Value.Item2 != null &amp;&amp; (bool)kv.Value.Item2.GetValue(kv.Value.Item1);
+                        initialStates[kv.Key] = uiChecked;
+                        LastKnownStates[kv.Key] = uiChecked;
+                    }
+                }
+                await SyncInitialButtonStatesAsync(initialStates, true);
             });
 
             StartAutoControl(syncIntervalSeconds);
+        }
+
+        private static void OnBoundFormClosing(object sender, EventArgs e)
+        {
+            _ = LogoutAsync();
         }
 
         private static void ScanControlsRecursive(object parent)
@@ -2255,13 +2462,18 @@ namespace AotForms // 🚨 ඔබේ Project Namespace එක (BYTES / AotForms)
                 var performClick = ctrl.GetType().GetMethod("PerformClick", Type.EmptyTypes);
                 string typeName = ctrl.GetType().Name;
                 bool isButton = !isToggle &amp;&amp; (performClick != null || typeName.IndexOf("Button", StringComparison.OrdinalIgnoreCase) &gt;= 0);
+                bool isActionLoad = isButton &amp;&amp; (ctrlText.Trim().StartsWith("Load", StringComparison.OrdinalIgnoreCase) || key.StartsWith("load"));
 
                 if ((isToggle || isButton) &amp;&amp; key.Length &gt;= 2 &amp;&amp; !IgnoredControlNames.Contains(key) &amp;&amp; !IgnoredControlNames.Contains(ctrlName))
                 {
                     if (!AutoBoundControls.ContainsKey(key))
                     {
-                        RegisterToggle(key, true, rawLabel, true);
-                        AutoBoundControls[key] = Tuple.Create(ctrl, isToggle ? checkedProp : null, performClick);
+                        if (isActionLoad)
+                            RegisterAction(key, rawLabel, true);
+                        else
+                            RegisterToggle(key, false, rawLabel, true);
+
+                        AutoBoundControls[key] = Tuple.Create(ctrl, isToggle ? checkedProp : null, performClick, isActionLoad);
 
                         string evName = isToggle ? "CheckedChanged" : "Click";
                         var evInfo = ctrl.GetType().GetEvent(evName);
@@ -2270,9 +2482,15 @@ namespace AotForms // 🚨 ඔබේ Project Namespace එක (BYTES / AotForms)
                             string capturedKey = key;
                             object capturedCtrl = ctrl;
                             PropertyInfo capturedProp = isToggle ? checkedProp : null;
+                            bool capturedAction = isActionLoad;
                             EventHandler handler = async (s, ev) =&gt;
                             {
                                 if (string.Equals(_remoteDispatchingKey, capturedKey, StringComparison.OrdinalIgnoreCase)) return;
+                                if (capturedAction)
+                                {
+                                    await ToggleFeatureFromExeAsync(capturedKey, "loaded");
+                                    return;
+                                }
                                 bool nextState = capturedProp != null
                                     ? (bool)capturedProp.GetValue(capturedCtrl)
                                     : !IsLiveFeatureEnabled(capturedKey, false);
@@ -2297,12 +2515,12 @@ namespace AotForms // 🚨 ඔබේ Project Namespace එක (BYTES / AotForms)
             if (_uiContext == null &amp;&amp; SynchronizationContext.Current != null)
                 _uiContext = SynchronizationContext.Current;
 
-            RegisterToggle(cleanKey, true, "Auto-synced from EXE button", true);
+            RegisterToggle(cleanKey, false, "Auto-synced from EXE button", true);
             if (onRemoteChanged != null)
                 MethodCallbacks[cleanKey] = onRemoteChanged;
 
             if (!LastKnownStates.ContainsKey(cleanKey))
-                LastKnownStates[cleanKey] = IsLiveFeatureEnabled(cleanKey, true);
+                LastKnownStates[cleanKey] = IsLiveFeatureEnabled(cleanKey, false);
 
             if (!_autoControlRunning)
                 StartAutoControl(5);
@@ -2348,50 +2566,98 @@ namespace AotForms // 🚨 ඔබේ Project Namespace එක (BYTES / AotForms)
             });
         }
 
-        // 🔁 2-Way Toggle: Call inside a button click to sync button state back to the User/Dev Web Portal
-        public static async Task&lt;bool&gt; ToggleFeatureFromExeAsync(string featureKey, bool enable)
+        // 🔁 2-Way Toggle / Load State Sync back to Customer &amp; Developer Web Portals
+        public static Task&lt;bool&gt; ToggleFeatureFromExeAsync(string featureKey, bool enable)
+            =&gt; ToggleFeatureFromExeAsync(featureKey, (object)enable);
+
+        public static async Task&lt;bool&gt; ToggleFeatureFromExeAsync(string featureKey, object featureValue)
         {
             if (string.IsNullOrEmpty(ActiveSessionToken) || string.IsNullOrWhiteSpace(featureKey))
                 return false;
 
+            await SyncServerClockAsync();
+
+            for (int attempt = 0; attempt &lt; 2; attempt++)
+            {
+                try
+                {
+                    string cleanKey = featureKey.Trim();
+                    string hwid = GetHardwareId();
+                    string nonce = Guid.NewGuid().ToString("N");
+                    long timestamp = GetSyncedUnixMs();
+                    string reqSig = ComputeHmacSha256(APP_SECRET, $"{timestamp}:{nonce}:{APP_SECRET}:{ActiveSessionToken}:{cleanKey}");
+
+                    string jsonPayload = JsonSerializer.Serialize(new
+                    {
+                        app_secret = APP_SECRET,
+                        session_token = ActiveSessionToken,
+                        hwid = hwid,
+                        feature_key = cleanKey,
+                        feature_value = featureValue,
+                        nonce = nonce,
+                        timestamp = timestamp,
+                        signature = reqSig
+                    });
+
+                    var response = await client.PostAsync(TOGGLE_URL, new StringContent(jsonPayload, Encoding.UTF8, "application/json"));
+                    string body = await response.Content.ReadAsStringAsync();
+                    using (JsonDocument doc = JsonDocument.Parse(body))
+                    {
+                        var root = doc.RootElement;
+                        bool ok = root.TryGetProperty("success", out var sp) &amp;&amp; sp.GetBoolean();
+                        if (!ok)
+                        {
+                            string errCode = root.TryGetProperty("code", out var cp) ? cp.GetString() : "";
+                            if (attempt == 0 &amp;&amp; errCode == "TIMESTAMP_EXPIRED")
+                            {
+                                await SyncServerClockAsync(true);
+                                continue;
+                            }
+                            return false;
+                        }
+                        if (root.TryGetProperty("features", out var featProp))
+                        {
+                            CanonicalizeFeatures(featProp, out var featDict);
+                            LiveFeatures = featDict;
+                        }
+                        return true;
+                    }
+                }
+                catch
+                {
+                    return false;
+                }
+            }
+            return false;
+        }
+
+        // 👋 Clean Offline Logout: Call on EXE Exit so Web Portal immediately shows REMOTE OFFLINE
+        public static async Task LogoutAsync()
+        {
+            _autoControlRunning = false;
+            string token = ActiveSessionToken;
+            if (string.IsNullOrEmpty(token)) return;
+            ActiveSessionToken = "";
+
             try
             {
-                string cleanKey = featureKey.Trim();
-                string hwid = GetHardwareId();
+                await SyncServerClockAsync();
                 string nonce = Guid.NewGuid().ToString("N");
-                long timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-                string reqSig = ComputeHmacSha256(APP_SECRET, $"{timestamp}:{nonce}:{APP_SECRET}:{ActiveSessionToken}:{cleanKey}");
+                long timestamp = GetSyncedUnixMs();
+                string reqSig = ComputeHmacSha256(APP_SECRET, $"{timestamp}:{nonce}:{APP_SECRET}:{token}:logout");
 
                 string jsonPayload = JsonSerializer.Serialize(new
                 {
                     app_secret = APP_SECRET,
-                    session_token = ActiveSessionToken,
-                    hwid = hwid,
-                    feature_key = cleanKey,
-                    feature_value = enable,
+                    session_token = token,
                     nonce = nonce,
                     timestamp = timestamp,
                     signature = reqSig
                 });
 
-                var response = await client.PostAsync(TOGGLE_URL, new StringContent(jsonPayload, Encoding.UTF8, "application/json"));
-                string body = await response.Content.ReadAsStringAsync();
-                using (JsonDocument doc = JsonDocument.Parse(body))
-                {
-                    var root = doc.RootElement;
-                    bool ok = root.TryGetProperty("success", out var sp) &amp;&amp; sp.GetBoolean();
-                    if (ok &amp;&amp; root.TryGetProperty("features", out var featProp))
-                    {
-                        CanonicalizeFeatures(featProp, out var featDict);
-                        LiveFeatures = featDict;
-                    }
-                    return ok;
-                }
+                await client.PostAsync(LOGOUT_URL, new StringContent(jsonPayload, Encoding.UTF8, "application/json"));
             }
-            catch
-            {
-                return false;
-            }
+            catch { }
         }
     }
 }</code></pre>
@@ -2448,17 +2714,23 @@ else
                             <button class="btn-cyber btn-secondary" onclick="copyCodeBlock('code-button-autocontrol')" style="width: auto; padding: 6px 16px; font-size: 12px;">📋 Copy Auto-Control Code</button>
                         </div>
                         <p style="font-size: 12px; color: #cbd5e1; margin-bottom: 12px;">
-                            Add <code style="color: #ff6b81;">VenomAuth.AutoBindForm(this);</code> once in your Main Form — it automatically discovers ALL buttons &amp; toggle switches on your Form (even new ones added in future EXE builds!), pushes them to your <code style="color: #ff6b81;">APP_SECRET</code>, and syncs ON/OFF switches with the Web/Phone portals!
+                            Add <code style="color: #ff6b81;">VenomAuth.AutoBindForm(this);</code> once in your Main Form — it automatically discovers ALL buttons, toggle switches, &amp; <code style="color: #ff6b81;">Load</code> action buttons, syncs initial ON/OFF states on startup, handles PC clock-skew automatically, and marks <code style="color: #ff6b81;">REMOTE OFFLINE</code> when closed!
                         </p>
                         <pre style="background: #090305; border: 1px solid rgba(255, 36, 66, 0.28); border-radius: 10px; padding: 18px; color: #e5e7eb; font-family: var(--font-mono); font-size: 12px; line-height: 1.5; max-height: 360px; overflow-y: auto;"><code id="code-button-autocontrol">// ===============================================================
 // OPTION 1 (Recommended — ZERO hardcoding!):
-// Put this 1 line in your Main Form Load. Even if you add new buttons
-// later in Visual Studio, they will auto-load into Auth &amp; User panels!
+// Put this in your Main Form Load. Auto-registers switches &amp; Load buttons,
+// syncs startup states, auto-syncs clock skew, &amp; sets OFFLINE on close!
 // (Set Tag = "venom_ignore" on any Close/Minimize button to skip it)
 // ===============================================================
 private void Main_Load(object sender, EventArgs e)
 {
     VenomAuth.AutoBindForm(this);
+}
+
+// Optional explicit cleanup if you exit via custom close button:
+private async void Main_FormClosing(object sender, FormClosingEventArgs e)
+{
+    await VenomAuth.LogoutAsync();
 }
 
 // ===============================================================
