@@ -40,8 +40,9 @@ if (DATABASE_URL) {
     function toPgSql(sql, isInsertRun = false) {
         let idx = 0;
         let out = sql.replace(/\?/g, () => '$' + (++idx));
+        const wasOrIgnore = /INSERT\s+OR\s+IGNORE\s+INTO/i.test(out);
         out = out.replace(/INSERT\s+OR\s+IGNORE\s+INTO/gi, 'INSERT INTO');
-        if (/INSERT\s+INTO/i.test(sql) && /OR\s+IGNORE/i.test(sql) && !/ON\s+CONFLICT/i.test(out)) {
+        if (wasOrIgnore && !/ON\s+CONFLICT/i.test(out)) {
             out = out.trim().replace(/;$/, '') + ' ON CONFLICT DO NOTHING';
         }
         if (isInsertRun && /^\s*INSERT\b/i.test(out) && !/\bRETURNING\b/i.test(out) && !/\bINTO\s+client_sessions\b/i.test(out)) {

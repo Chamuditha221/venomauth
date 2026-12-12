@@ -241,7 +241,13 @@ async function authenticateToken(req, res, next) {
             return res.status(401).json({ success: false, error: 'Session revoked. Please log in again.' });
         }
 
-        req.user = { id: user.id, username: user.username, role: user.role, app_id: user.app_id };
+        req.user = {
+            id: user.id,
+            username: user.username,
+            role: user.role,
+            app_id: user.app_id,
+            app_accounts: Array.isArray(decoded.app_accounts) ? decoded.app_accounts : null
+        };
         next();
     } catch (err) {
         res.status(500).json({ success: false, error: 'Authentication verification failed.' });
@@ -2082,6 +2088,7 @@ app.post('/api/v1/client/validate', clientValidateLimiter, async (req, res) => {
             }
         });
     } catch (err) {
+        console.error('[CLIENT VALIDATE ERROR]', err);
         res.status(500).json({ success: false, error: 'Client validation server error.' });
     }
 });
