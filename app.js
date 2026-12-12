@@ -1713,7 +1713,7 @@ async function inspectSelectedReseller() {
             ? `<tr><td colspan="7" style="text-align: center; color: var(--text-muted);">No customers created by reseller '${selectedUsername}' yet.</td></tr>`
             : resellerUsers.map(u => `
                 <tr>
-                    <td>#${u.id}</td>
+                    <td>#${u.display_id ?? u.id}</td>
                     <td style="font-weight: 700; color: #fff;">${u.username}</td>
                     <td><span class="badge" style="background: rgba(255, 36, 66, 0.15); color: #ff6b81; border: 1px solid var(--neon-red);">${u.app_name || 'Application'}</span></td>
                     <td><span class="badge ${u.is_banned ? 'badge-danger' : 'badge-success'}">${u.is_banned ? 'Banned' : 'Active'}</span></td>
@@ -1839,7 +1839,7 @@ async function inspectSelectedDeveloper() {
             ? `<tr><td colspan="7" style="text-align: center; color: var(--text-muted);">No customer accounts registered by developer '${selectedUsername}' yet.</td></tr>`
             : devUsers.map(u => `
                 <tr>
-                    <td>#${u.id}</td>
+                    <td>#${u.display_id ?? u.id}</td>
                     <td style="font-weight: 700; color: #fff;">${u.username}</td>
                     <td><span class="badge" style="background: rgba(255, 36, 66, 0.15); color: #ff6b81; border: 1px solid var(--neon-red);">${u.app_name || 'Application'}</span></td>
                     <td><span class="badge ${u.is_banned ? 'badge-danger' : 'badge-success'}">${u.is_banned ? 'Banned' : 'Active'}</span></td>
@@ -2036,7 +2036,7 @@ function renderUsersTable(users) {
 
         return `
         <tr>
-            <td>#${u.id}</td>
+            <td>#${u.display_id ?? u.id}</td>
             <td>
                 <span style="font-weight: 700; color: #fff;">${u.username}</span>
                 <span class="badge" style="background: ${roleBadgeColor}; color: ${roleTextColor}; border: 1px solid ${roleTextColor}; font-size: 10px; margin-left: 6px; text-transform: uppercase;">${u.role || 'user'}</span>

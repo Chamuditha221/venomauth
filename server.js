@@ -523,31 +523,38 @@ app.post('/api/v1/auth/register', authLimiter, optionalAuthenticateToken, async 
             }
         }
 
-        const isResellerOrAdminCreator = (createdBy === 'admin' || (req.user && req.user.role === 'reseller'));
-
-        let existing;
-        if (userRole === 'user' && isResellerOrAdminCreator) {
-            existing = await dbGet(`
-                SELECT u.id FROM users u
-                LEFT JOIN users c ON u.created_by = c.username
-                WHERE LOWER(u.username) = LOWER(?) 
-                  AND u.app_id = ? 
-                  AND (u.created_by = 'admin' OR c.role = 'reseller' OR u.created_by = 'SYSTEM' OR u.created_by = 'SELF_REGISTER')
-            `, [cleanUsername, appIdVal]);
-        } else if (userRole === 'user') {
-            existing = await dbGet(
-                `SELECT id FROM users WHERE LOWER(username) = LOWER(?) AND app_id = ? AND created_by = ?`,
-                [cleanUsername, appIdVal, createdBy]
+        if (userRole === 'user') {
+            const conflictSameApp = await dbGet(
+                `SELECT id FROM users WHERE LOWER(username) = LOWER(?) AND app_id = ?`,
+                [cleanUsername, appIdVal]
             );
-        } else {
-            existing = await dbGet(`SELECT id FROM users WHERE LOWER(username) = LOWER(?)`, [cleanUsername]);
-        }
+            if (conflictSameApp) {
+                return res.status(400).json({
+                    success: false,
+                    error: `Username '${cleanUsername}' already exists under this Application.`
+                });
+            }
 
-        if (existing) {
-            if (isResellerOrAdminCreator) {
-                return res.status(400).json({ success: false, error: `Username '${cleanUsername}' is already taken by Admin or another Reseller on this Application.` });
-            } else {
-                return res.status(400).json({ success: false, error: `Username '${cleanUsername}' already exists under this Application.` });
+            // Prevent any Developer/Reseller/Admin from creating a customer username already used by another Developer or account
+            const conflictOther = await dbGet(
+                `SELECT id, role, created_by FROM users
+                 WHERE LOWER(username) = LOWER(?)
+                   AND (role != 'user' OR LOWER(COALESCE(created_by, '')) != LOWER(?))`,
+                [cleanUsername, createdBy]
+            );
+            if (conflictOther) {
+                return res.status(400).json({
+                    success: false,
+                    error: `Username '${cleanUsername}' is already taken by another Developer or account.`
+                });
+            }
+        } else {
+            const existing = await dbGet(`SELECT id FROM users WHERE LOWER(username) = LOWER(?)`, [cleanUsername]);
+            if (existing) {
+                return res.status(400).json({
+                    success: false,
+                    error: `Username '${cleanUsername}' is already registered.`
+                });
             }
         }
 
@@ -1608,6 +1615,18 @@ app.get('/api/v1/users', authenticateToken, async (req, res) => {
                 LEFT JOIN apps a ON u.app_id = a.id
                 ORDER BY u.id DESC
             `);
+            const creatorCounters = new Map();
+            for (let i = users.length - 1; i >= 0; i--) {
+                const u = users[i];
+                if (u.role === 'user') {
+                    const key = String(u.created_by || 'SYSTEM').toLowerCase();
+                    const nextNum = (creatorCounters.get(key) || 0) + 1;
+                    creatorCounters.set(key, nextNum);
+                    u.display_id = nextNum;
+                } else {
+                    u.display_id = u.id;
+                }
+            }
         } else {
             users = await dbAll(`
                 SELECT u.id, u.username, u.role, u.app_id, u.hwid, u.hwid_enabled, u.sub_expires_at, u.credits, u.due_lkr, u.is_banned, u.created_by, u.created_at, a.app_name 
@@ -1616,6 +1635,10 @@ app.get('/api/v1/users', authenticateToken, async (req, res) => {
                 WHERE u.created_by = ? AND u.role = 'user'
                 ORDER BY u.id DESC
             `, [req.user.username]);
+            const total = users.length;
+            users.forEach((u, idx) => {
+                u.display_id = total - idx;
+            });
         }
         res.json({ success: true, users });
     } catch (err) {
