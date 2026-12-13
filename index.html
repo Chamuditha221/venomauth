@@ -1765,6 +1765,7 @@ namespace AotForms // 🚨 ඔබේ Project Namespace එක (BYTES / AotForms)
     public class VenomAuthResult
     {
         public bool IsSuccess { get; set; }
+        public bool IsRevoked { get; set; }
         public string ErrorMessage { get; set; }
         public string ExpiryDate { get; set; }
         public string SessionToken { get; set; }
@@ -2238,7 +2239,10 @@ namespace AotForms // 🚨 ඔබේ Project Namespace එක (BYTES / AotForms)
                                 continue;
                             }
                             string err = root.TryGetProperty("error", out var ep) ? ep.GetString() : "Session terminated.";
-                            return new VenomAuthResult { IsSuccess = false, ErrorMessage = err };
+                            bool revoked = errCode == "SESSION_REVOKED" || errCode == "ACCOUNT_BANNED" ||
+                                           errCode == "SUBSCRIPTION_EXPIRED" || errCode == "HWID_MISMATCH" ||
+                                           errCode == "APP_UNDER_MAINTENANCE";
+                            return new VenomAuthResult { IsSuccess = false, IsRevoked = revoked, ErrorMessage = err };
                         }
 
                         string code = root.GetProperty("code").GetString();
@@ -2253,8 +2257,13 @@ namespace AotForms // 🚨 ඔබේ Project Namespace එක (BYTES / AotForms)
                         string featCanonical = CanonicalizeFeatures(dataProp.GetProperty("features"), out var featDict);
                         string expectedSig = ComputeHmacSha256(APP_SECRET, $"true|{code}|{resUser}|{hwid}|{expiry}|{version}|{ActiveSessionToken}|{resNonce}|{resTs}|{featCanonical}");
 
+                        if (attempt == 0 &amp;&amp; Math.Abs(GetSyncedUnixMs() - resTs) &gt; 300000)
+                        {
+                            await SyncServerClockAsync(true);
+                            continue;
+                        }
                         if (resNonce != nonce || Math.Abs(GetSyncedUnixMs() - resTs) &gt; 300000 || !FixedTimeEqualsHex(resSig?.ToLowerInvariant(), expectedSig))
-                            return new VenomAuthResult { IsSuccess = false, ErrorMessage = "Tampered heartbeat response!" };
+                            return new VenomAuthResult { IsSuccess = false, IsRevoked = false, ErrorMessage = "Tampered heartbeat response!" };
 
                         LiveFeatures = featDict;
                         ApplyBoundCallbacks();
@@ -2556,7 +2565,7 @@ namespace AotForms // 🚨 ඔබේ Project Namespace එක (BYTES / AotForms)
                     if (string.IsNullOrEmpty(ActiveSessionToken)) continue;
 
                     var hb = await HeartbeatAsync();
-                    if (!hb.IsSuccess)
+                    if (!hb.IsSuccess &amp;&amp; hb.IsRevoked)
                     {
                         _autoControlRunning = false;
                         onSessionTerminated?.Invoke();

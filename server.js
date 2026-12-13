@@ -100,14 +100,14 @@ function createRateLimiter({ windowMs, max, keyPrefix, message }) {
 
 const apiLimiter = createRateLimiter({
     windowMs: 60 * 1000,
-    max: 180,
+    max: 600,
     keyPrefix: 'api',
     message: 'API rate limit exceeded. Slow down.'
 });
 
 const authLimiter = createRateLimiter({
     windowMs: 15 * 60 * 1000,
-    max: 20,
+    max: 30,
     keyPrefix: 'auth',
     message: 'Too many authentication attempts. Try again in 15 minutes.'
 });
@@ -115,8 +115,15 @@ const authLimiter = createRateLimiter({
 const clientValidateLimiter = createRateLimiter({
     windowMs: 60 * 1000,
     max: 30,
-    keyPrefix: 'client',
+    keyPrefix: 'client_auth',
     message: 'Loader validation rate limit exceeded. Try again shortly.'
+});
+
+const clientRuntimeLimiter = createRateLimiter({
+    windowMs: 60 * 1000,
+    max: 300,
+    keyPrefix: 'client_runtime',
+    message: 'Client telemetry rate limit exceeded. Try again shortly.'
 });
 
 app.use('/api/', apiLimiter);
@@ -1065,8 +1072,10 @@ async function getCustomerExeOnlineStatus(userId, appId) {
     );
     if (!sess) return false;
     const lastMs = parseUtcMs(sess.last_seen);
-    const alive = lastMs > 0 && (Date.now() - lastMs) <= 25 * 1000;
-    if (!alive) {
+    const elapsedMs = lastMs > 0 ? (Date.now() - lastMs) : Infinity;
+    const alive = elapsedMs <= 45 * 1000;
+    // Only garbage-collect abandoned sessions (>24h idle); temporary network/PC lag must NEVER kick an active EXE session.
+    if (lastMs > 0 && elapsedMs > 24 * 60 * 60 * 1000) {
         await dbRun(`DELETE FROM client_sessions WHERE user_id = ? AND app_id = ?`, [userId, appId]);
         await dbRun(`DELETE FROM user_features WHERE user_id = ? AND app_id = ?`, [userId, appId]);
     }
@@ -1846,7 +1855,7 @@ async function autoSyncAppFeatures(appId, appName, incomingFeatures) {
     return autoAdded;
 }
 
-app.get('/api/v1/client/challenge', clientValidateLimiter, (req, res) => {
+app.get('/api/v1/client/challenge', clientRuntimeLimiter, (req, res) => {
     const nonce = crypto.randomBytes(16).toString('hex');
     const serverTime = Date.now();
     res.json({
@@ -1857,7 +1866,7 @@ app.get('/api/v1/client/challenge', clientValidateLimiter, (req, res) => {
 });
 
 // Auto-register EXE functions immediately on EXE startup (before any user logs in!)
-app.post('/api/v1/client/sync-features', clientValidateLimiter, async (req, res) => {
+app.post('/api/v1/client/sync-features', clientRuntimeLimiter, async (req, res) => {
     try {
         const body = (req.body && typeof req.body === 'object') ? req.body : {};
         const app_secret = body.app_secret;
@@ -1879,7 +1888,7 @@ app.post('/api/v1/client/sync-features', clientValidateLimiter, async (req, res)
         const nowMs = Date.now();
         let tsNum = Number(reqTimestamp);
         if (tsNum > 0 && tsNum < 1e12) tsNum *= 1000;
-        if (isNaN(tsNum) || Math.abs(nowMs - tsNum) > 120 * 1000) {
+        if (isNaN(tsNum) || Math.abs(nowMs - tsNum) > 300 * 1000) {
             return res.status(403).json({ success: false, code: 'TIMESTAMP_EXPIRED', error: 'Sync timestamp expired.' });
         }
 
@@ -2094,7 +2103,7 @@ app.post('/api/v1/client/validate', clientValidateLimiter, async (req, res) => {
 });
 
 // Live Heartbeat & Real-Time Remote EXE Feature Sync
-app.post('/api/v1/client/heartbeat', clientValidateLimiter, async (req, res) => {
+app.post('/api/v1/client/heartbeat', clientRuntimeLimiter, async (req, res) => {
     try {
         const body = (req.body && typeof req.body === 'object') ? req.body : {};
         const app_secret = body.app_secret;
@@ -2132,7 +2141,7 @@ app.post('/api/v1/client/heartbeat', clientValidateLimiter, async (req, res) => 
         if (reqTimestamp !== undefined && reqTimestamp !== null && reqTimestamp !== '') {
             let tsNum = Number(reqTimestamp);
             if (tsNum > 0 && tsNum < 1e12) tsNum *= 1000;
-            if (isNaN(tsNum) || Math.abs(resTimestamp - tsNum) > 120 * 1000) {
+            if (isNaN(tsNum) || Math.abs(resTimestamp - tsNum) > 300 * 1000) {
                 return sendSignedErr(403, 'TIMESTAMP_EXPIRED', 'Heartbeat timestamp expired.');
             }
         }
@@ -2199,7 +2208,7 @@ app.post('/api/v1/client/heartbeat', clientValidateLimiter, async (req, res) => 
 });
 
 // 2-Way EXE Button Sync: Toggle a feature directly from inside the EXE and sync to Web Portal
-app.post('/api/v1/client/toggle-feature', clientValidateLimiter, async (req, res) => {
+app.post('/api/v1/client/toggle-feature', clientRuntimeLimiter, async (req, res) => {
     try {
         const body = (req.body && typeof req.body === 'object') ? req.body : {};
         const { app_secret, session_token, feature_key, feature_value } = body;
@@ -2225,7 +2234,7 @@ app.post('/api/v1/client/toggle-feature', clientValidateLimiter, async (req, res
         const nowMs = Date.now();
         let tsNum = Number(reqTimestamp);
         if (tsNum > 0 && tsNum < 1e12) tsNum *= 1000;
-        if (isNaN(tsNum) || Math.abs(nowMs - tsNum) > 120 * 1000) {
+        if (isNaN(tsNum) || Math.abs(nowMs - tsNum) > 300 * 1000) {
             return res.status(403).json({ success: false, code: 'TIMESTAMP_EXPIRED', error: 'Toggle timestamp expired.' });
         }
 
@@ -2295,7 +2304,7 @@ app.post('/api/v1/client/toggle-feature', clientValidateLimiter, async (req, res
 });
 
 // Sync actual initial button states from a freshly opened EXE session into user_features
-app.post('/api/v1/client/sync-user-states', clientValidateLimiter, async (req, res) => {
+app.post('/api/v1/client/sync-user-states', clientRuntimeLimiter, async (req, res) => {
     try {
         const body = (req.body && typeof req.body === 'object') ? req.body : {};
         const { app_secret, session_token, states, reset_missing } = body;
@@ -2315,7 +2324,7 @@ app.post('/api/v1/client/sync-user-states', clientValidateLimiter, async (req, r
         const nowMs = Date.now();
         let tsNum = Number(reqTimestamp);
         if (tsNum > 0 && tsNum < 1e12) tsNum *= 1000;
-        if (isNaN(tsNum) || Math.abs(nowMs - tsNum) > 120 * 1000) {
+        if (isNaN(tsNum) || Math.abs(nowMs - tsNum) > 300 * 1000) {
             return res.status(403).json({ success: false, code: 'TIMESTAMP_EXPIRED', error: 'State sync timestamp expired.' });
         }
 
@@ -2385,7 +2394,7 @@ app.post('/api/v1/client/sync-user-states', clientValidateLimiter, async (req, r
 });
 
 // Cleanly close EXE session & reset live user toggles back to OFF
-app.post('/api/v1/client/logout', clientValidateLimiter, async (req, res) => {
+app.post('/api/v1/client/logout', clientRuntimeLimiter, async (req, res) => {
     try {
         const body = (req.body && typeof req.body === 'object') ? req.body : {};
         const { app_secret, session_token } = body;
@@ -2405,7 +2414,7 @@ app.post('/api/v1/client/logout', clientValidateLimiter, async (req, res) => {
         const nowMs = Date.now();
         let tsNum = Number(reqTimestamp);
         if (tsNum > 0 && tsNum < 1e12) tsNum *= 1000;
-        if (isNaN(tsNum) || Math.abs(nowMs - tsNum) > 120 * 1000) {
+        if (isNaN(tsNum) || Math.abs(nowMs - tsNum) > 300 * 1000) {
             return res.status(403).json({ success: false, error: 'Logout timestamp expired.' });
         }
 
