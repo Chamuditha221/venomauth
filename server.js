@@ -470,7 +470,23 @@ app.post('/api/v1/auth/google', authLimiter, async (req, res) => {
 
 app.post('/api/v1/auth/register', authLimiter, optionalAuthenticateToken, async (req, res) => {
     try {
-        const { username, password, role, app_id, duration_days, hwid_enabled, credits } = req.body;
+        const { username, password, role, app_id, duration_days, expires_at, hwid_enabled, credits } = req.body;
+        const cleanCustomExpiry = typeof expires_at === 'string' ? expires_at.trim() : '';
+        const hasCustomExpiry = cleanCustomExpiry.length > 0;
+        let parsedCustomDateMs = null;
+
+        if (hasCustomExpiry) {
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanCustomExpiry)) {
+                return res.status(400).json({ success: false, error: 'Invalid expiration date format (expected YYYY-MM-DD)' });
+            }
+            parsedCustomDateMs = Date.parse(`${cleanCustomExpiry}T23:59:59.000Z`);
+            if (Number.isNaN(parsedCustomDateMs) || new Date(parsedCustomDateMs).toISOString().slice(0, 10) !== cleanCustomExpiry) {
+                return res.status(400).json({ success: false, error: 'Invalid calendar expiration date' });
+            }
+            if (parsedCustomDateMs < Date.now()) {
+                return res.status(400).json({ success: false, error: 'Expiration date cannot be in the past' });
+            }
+        }
         if (!username || !password) {
             return res.status(400).json({ success: false, error: 'Username and password are required.' });
         }
@@ -506,7 +522,7 @@ app.post('/api/v1/auth/register', authLimiter, optionalAuthenticateToken, async 
                 if (userRole === 'reseller' && credits !== undefined) {
                     userCredits = Math.max(0, parseInt(credits, 10) || 0);
                 }
-                applyDuration = userRole === 'user' && !!duration_days;
+                applyDuration = userRole === 'user' && (!!duration_days || hasCustomExpiry);
             } else if (req.user.role === 'reseller') {
                 if (role && role !== 'user') {
                     return res.status(403).json({ success: false, error: 'Resellers can only create Customer accounts.' });
@@ -516,7 +532,7 @@ app.post('/api/v1/auth/register', authLimiter, optionalAuthenticateToken, async 
                 if (appIdVal !== 1 && appIdVal !== 2) {
                     return res.status(403).json({ success: false, error: 'Resellers can only create accounts for Core Applications.' });
                 }
-                applyDuration = !!duration_days;
+                applyDuration = !!duration_days || hasCustomExpiry;
             } else if (req.user.role === 'developer') {
                 if (role && role !== 'user') {
                     return res.status(403).json({ success: false, error: 'Developers can only create Customer accounts.' });
@@ -530,7 +546,7 @@ app.post('/api/v1/auth/register', authLimiter, optionalAuthenticateToken, async 
                 if (!ownedApp) {
                     return res.status(403).json({ success: false, error: 'Permission denied. You do not own this Application.' });
                 }
-                applyDuration = !!duration_days;
+                applyDuration = !!duration_days || hasCustomExpiry;
             } else {
                 return res.status(403).json({ success: false, error: 'Permission denied.' });
             }
@@ -576,16 +592,26 @@ app.post('/api/v1/auth/register', authLimiter, optionalAuthenticateToken, async 
 
         let subExpiresStr = null;
         let costLKR = 0;
+        let effectiveDays = null;
 
         if (applyDuration) {
-            const days = Math.min(36500, Math.max(1, parseInt(duration_days, 10) || 30));
-            const exp = new Date();
-            exp.setDate(exp.getDate() + days);
-            subExpiresStr = exp.toISOString().replace('T', ' ').substring(0, 19);
+            if (hasCustomExpiry) {
+                const nowUtc = new Date();
+                const todayUtcMs = Date.UTC(nowUtc.getUTCFullYear(), nowUtc.getUTCMonth(), nowUtc.getUTCDate());
+                const targetUtcMidnightMs = Date.parse(`${cleanCustomExpiry}T00:00:00.000Z`);
+                const calendarDiffDays = Math.round((targetUtcMidnightMs - todayUtcMs) / (24 * 60 * 60 * 1000));
+                effectiveDays = Math.min(36500, Math.max(1, calendarDiffDays));
+                subExpiresStr = `${cleanCustomExpiry} 23:59:59`;
+            } else {
+                effectiveDays = Math.min(36500, Math.max(1, parseInt(duration_days, 10) || 30));
+                const exp = new Date();
+                exp.setDate(exp.getDate() + effectiveDays);
+                subExpiresStr = exp.toISOString().replace('T', ' ').substring(0, 19);
+            }
 
             const appObj = await dbGet(`SELECT category FROM apps WHERE id = ?`, [appIdVal]);
             const cat = appObj ? appObj.category : 'EXTERNAL CHEAT';
-            costLKR = calculateLKRPrice(cat, days);
+            costLKR = calculateLKRPrice(cat, effectiveDays);
         }
 
         await dbRun(
@@ -602,11 +628,12 @@ app.post('/api/v1/auth/register', authLimiter, optionalAuthenticateToken, async 
             }
         }
 
-        await addAuditLog('USER_REGISTER', `Registered account: ${cleanUsername} (Role: ${userRole}, App ID: ${appIdVal}, Duration: ${applyDuration ? duration_days : 'None'}d, Cost: LKR ${costLKR})`, createdBy);
+        await addAuditLog('USER_REGISTER', `Registered account: ${cleanUsername} (Role: ${userRole}, App ID: ${appIdVal}, Duration: ${applyDuration ? effectiveDays : 'None'}d, Cost: LKR ${costLKR})`, createdBy);
         res.json({
             success: true,
             cost_lkr: costLKR,
             new_due_lkr: newResellerDue,
+            sub_expires_at: subExpiresStr,
             message: `Account '${cleanUsername}' created successfully!`
         });
     } catch (err) {
@@ -1076,8 +1103,11 @@ async function getCustomerExeOnlineStatus(userId, appId) {
     const alive = elapsedMs <= 45 * 1000;
     // Only garbage-collect abandoned sessions (>24h idle); temporary network/PC lag must NEVER kick an active EXE session.
     if (lastMs > 0 && elapsedMs > 24 * 60 * 60 * 1000) {
-        await dbRun(`DELETE FROM client_sessions WHERE user_id = ? AND app_id = ?`, [userId, appId]);
-        await dbRun(`DELETE FROM user_features WHERE user_id = ? AND app_id = ?`, [userId, appId]);
+        await dbRun(`DELETE FROM client_sessions WHERE session_token = ?`, [sess.session_token]);
+        const rem = await dbGet(`SELECT COUNT(*) AS cnt FROM client_sessions WHERE user_id = ? AND app_id = ?`, [userId, appId]);
+        if (!rem || Number(rem.cnt) === 0) {
+            await dbRun(`DELETE FROM user_features WHERE user_id = ? AND app_id = ?`, [userId, appId]);
+        }
     }
     return alive;
 }
@@ -2046,11 +2076,13 @@ app.post('/api/v1/client/validate', clientValidateLimiter, async (req, res) => {
 
         clearFailedLogin(clientLockKey);
 
-        if (!user.sub_expires_at || new Date(user.sub_expires_at) < new Date()) {
+        const subExpMs = parseUtcMs(user.sub_expires_at);
+        if (!user.sub_expires_at || !subExpMs || subExpMs < Date.now()) {
             return sendSignedError(403, 'SUBSCRIPTION_EXPIRED', 'Subscription expired. Redeem a key in the portal to renew access.');
         }
 
-        if (user.hwid_enabled === 1 || user.hwid_enabled === undefined) {
+        const hwidLocked = user.hwid_enabled !== 0 && user.hwid_enabled !== false;
+        if (hwidLocked) {
             if (!cleanHwid || cleanHwid.length < 4 || cleanHwid === 'GENERIC_CLIENT_HWID') {
                 return sendSignedError(400, 'HWID_REQUIRED', 'Valid hardware identifier (HWID) is required.');
             }
@@ -2064,8 +2096,24 @@ app.post('/api/v1/client/validate', clientValidateLimiter, async (req, res) => {
 
         const sessionToken = crypto.randomBytes(24).toString('hex');
         const utcNowIso = new Date().toISOString();
-        await dbRun(`DELETE FROM client_sessions WHERE user_id = ? AND app_id = ?`, [user.id, appObj.id]);
-        await dbRun(`DELETE FROM user_features WHERE user_id = ? AND app_id = ?`, [user.id, appObj.id]);
+        if (hwidLocked) {
+            // Single-device mode: new login supersedes prior session for this user/app.
+            await dbRun(`DELETE FROM client_sessions WHERE user_id = ? AND app_id = ?`, [user.id, appObj.id]);
+            await dbRun(`DELETE FROM user_features WHERE user_id = ? AND app_id = ?`, [user.id, appObj.id]);
+        } else {
+            // Multi-session mode (HWID lock disabled): allow concurrent logins, prune only stale >24h sessions.
+            const existingSessions = await dbAll(
+                `SELECT session_token, last_seen FROM client_sessions WHERE user_id = ? AND app_id = ?`,
+                [user.id, appObj.id]
+            );
+            const cutoffMs = Date.now() - 24 * 60 * 60 * 1000;
+            for (const s of existingSessions) {
+                const sMs = parseUtcMs(s.last_seen);
+                if (sMs > 0 && sMs < cutoffMs) {
+                    await dbRun(`DELETE FROM client_sessions WHERE session_token = ?`, [s.session_token]);
+                }
+            }
+        }
         await dbRun(
             `INSERT INTO client_sessions (session_token, user_id, app_id, hwid, created_at, last_seen) VALUES (?, ?, ?, ?, ?, ?)`,
             [sessionToken, user.id, appObj.id, cleanHwid, utcNowIso, utcNowIso]
@@ -2176,7 +2224,8 @@ app.post('/api/v1/client/heartbeat', clientRuntimeLimiter, async (req, res) => {
             await dbRun(`DELETE FROM client_sessions WHERE session_token = ?`, [cleanSession]);
             return sendSignedErr(403, 'ACCOUNT_BANNED', 'Account banned or removed.');
         }
-        if (!user.sub_expires_at || new Date(user.sub_expires_at) < new Date()) {
+        const subExpMs = parseUtcMs(user.sub_expires_at);
+        if (!user.sub_expires_at || !subExpMs || subExpMs < Date.now()) {
             return sendSignedErr(403, 'SUBSCRIPTION_EXPIRED', 'Subscription expired.');
         }
         if ((user.hwid_enabled === 1 || user.hwid_enabled === undefined) && session.hwid && hwid && session.hwid !== hwid) {
@@ -2260,7 +2309,8 @@ app.post('/api/v1/client/toggle-feature', clientRuntimeLimiter, async (req, res)
         if (!user || user.is_banned === 1) {
             return res.status(403).json({ success: false, code: 'ACCOUNT_BANNED', error: 'Account banned.' });
         }
-        if (!user.sub_expires_at || new Date(user.sub_expires_at) < new Date()) {
+        const subExpMs = parseUtcMs(user.sub_expires_at);
+        if (!user.sub_expires_at || !subExpMs || subExpMs < Date.now()) {
             return res.status(403).json({ success: false, code: 'SUBSCRIPTION_EXPIRED', error: 'Subscription expired.' });
         }
 
@@ -2352,7 +2402,17 @@ app.post('/api/v1/client/sync-user-states', clientRuntimeLimiter, async (req, re
         }
 
         if (reset_missing === true) {
-            await dbRun(`DELETE FROM user_features WHERE user_id = ? AND app_id = ?`, [user.id, appObj.id]);
+            let allowReset = user.hwid_enabled !== 0 && user.hwid_enabled !== false;
+            if (!allowReset) {
+                const cntRow = await dbGet(
+                    `SELECT COUNT(*) AS cnt FROM client_sessions WHERE user_id = ? AND app_id = ?`,
+                    [user.id, appObj.id]
+                );
+                allowReset = !cntRow || Number(cntRow.cnt) <= 1;
+            }
+            if (allowReset) {
+                await dbRun(`DELETE FROM user_features WHERE user_id = ? AND app_id = ?`, [user.id, appObj.id]);
+            }
         }
 
         const allowedRows = await dbAll(
@@ -2433,8 +2493,14 @@ app.post('/api/v1/client/logout', clientRuntimeLimiter, async (req, res) => {
 
         const session = await dbGet(`SELECT * FROM client_sessions WHERE session_token = ? AND app_id = ?`, [cleanSession, appObj.id]);
         if (session) {
-            await dbRun(`DELETE FROM user_features WHERE user_id = ? AND app_id = ?`, [session.user_id, appObj.id]);
-            await dbRun(`DELETE FROM client_sessions WHERE user_id = ? AND app_id = ?`, [session.user_id, appObj.id]);
+            await dbRun(`DELETE FROM client_sessions WHERE session_token = ? AND app_id = ?`, [cleanSession, appObj.id]);
+            const rem = await dbGet(
+                `SELECT COUNT(*) AS cnt FROM client_sessions WHERE user_id = ? AND app_id = ?`,
+                [session.user_id, appObj.id]
+            );
+            if (!rem || Number(rem.cnt) === 0) {
+                await dbRun(`DELETE FROM user_features WHERE user_id = ? AND app_id = ?`, [session.user_id, appObj.id]);
+            }
         }
         res.json({ success: true });
     } catch (err) {

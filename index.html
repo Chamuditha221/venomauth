@@ -1390,17 +1390,26 @@
                                     <option value="INTERNAL CHEAT">⚡ INTERNAL CHEAT CORE</option>
                                 </select>
                             </div>
-                            <div class="form-group">
-                                <label>Subscription Duration</label>
-                                <select id="res-user-days" class="input-cyber" onchange="updateResellerUserPricePreview()">
-                                    <option value="7">1 Week (7 Days)</option>
-                                    <option value="14">2 Weeks (14 Days)</option>
-                                    <option value="30" selected>1 Month (30 Days)</option>
-                                    <option value="60">2 Months (60 Days)</option>
-                                    <option value="90">3 Months (90 Days)</option>
-                                    <option value="365">1 Year (365 Days)</option>
-                                    <option value="36500">♾️ Lifetime Access</option>
-                                </select>
+                            <div class="form-grid-2" style="grid-column: 1 / -1;">
+                                <div class="form-group" style="margin-bottom: 0;">
+                                    <label>Subscription Duration</label>
+                                    <select id="res-user-days" class="input-cyber" onchange="onCustomerDurationPresetChange('res')">
+                                        <option value="1">1 Day</option>
+                                        <option value="2">2 Days</option>
+                                        <option value="7">1 Week (7 Days)</option>
+                                        <option value="14">2 Weeks (14 Days)</option>
+                                        <option value="30" selected>1 Month (30 Days)</option>
+                                        <option value="60">2 Months (60 Days)</option>
+                                        <option value="90">3 Months (90 Days)</option>
+                                        <option value="365">1 Year (365 Days)</option>
+                                        <option value="36500">♾️ Lifetime Access</option>
+                                        <option value="custom">📅 Custom Date (Calendar)</option>
+                                    </select>
+                                </div>
+                                <div class="form-group" style="margin-bottom: 0;">
+                                    <label>Expiration Date (Calendar)</label>
+                                    <input type="date" id="res-user-expiry-date" class="input-cyber" style="color-scheme: dark;" onchange="onCustomerExpiryDateChange('res')">
+                                </div>
                             </div>
                         </div>
                         <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 10px;">
@@ -1671,17 +1680,26 @@
                                     <!-- Injected dynamically -->
                                 </select>
                             </div>
-                            <div class="form-group">
-                                <label>Subscription Duration</label>
-                                <select id="admin-user-days" class="input-cyber">
-                                    <option value="7">1 Week (7 Days)</option>
-                                    <option value="14">2 Weeks (14 Days)</option>
-                                    <option value="30" selected>1 Month (30 Days)</option>
-                                    <option value="60">2 Months (60 Days)</option>
-                                    <option value="90">3 Months (90 Days)</option>
-                                    <option value="365">1 Year (365 Days)</option>
-                                    <option value="36500">♾️ Lifetime Access</option>
-                                </select>
+                            <div class="form-grid-2" style="grid-column: 1 / -1;">
+                                <div class="form-group" style="margin-bottom: 0;">
+                                    <label>Subscription Duration</label>
+                                    <select id="admin-user-days" class="input-cyber" onchange="onCustomerDurationPresetChange('admin')">
+                                        <option value="1">1 Day</option>
+                                        <option value="2">2 Days</option>
+                                        <option value="7">1 Week (7 Days)</option>
+                                        <option value="14">2 Weeks (14 Days)</option>
+                                        <option value="30" selected>1 Month (30 Days)</option>
+                                        <option value="60">2 Months (60 Days)</option>
+                                        <option value="90">3 Months (90 Days)</option>
+                                        <option value="365">1 Year (365 Days)</option>
+                                        <option value="36500">♾️ Lifetime Access</option>
+                                        <option value="custom">📅 Custom Date (Calendar)</option>
+                                    </select>
+                                </div>
+                                <div class="form-group" style="margin-bottom: 0;">
+                                    <label>Expiration Date (Calendar)</label>
+                                    <input type="date" id="admin-user-expiry-date" class="input-cyber" style="color-scheme: dark;" onchange="onCustomerExpiryDateChange('admin')">
+                                </div>
                             </div>
                         </div>
                         <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 10px;">

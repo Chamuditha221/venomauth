@@ -775,9 +775,107 @@ function getLKRPriceMock(category, days) {
     }
 }
 
+function formatDateYmdLocal(dateObj) {
+    const y = dateObj.getFullYear();
+    const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+    const d = String(dateObj.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+}
+
+function getExpiryPickerIds(prefix) {
+    return prefix === 'res'
+        ? { selectId: 'res-user-days', dateId: 'res-user-expiry-date' }
+        : { selectId: 'admin-user-days', dateId: 'admin-user-expiry-date' };
+}
+
+function getCustomerSelectedExpiry(prefix) {
+    const { selectId, dateId } = getExpiryPickerIds(prefix);
+    const selectEl = document.getElementById(selectId);
+    const dateEl = document.getElementById(dateId);
+    const presetVal = selectEl?.value || '30';
+    const dateVal = dateEl?.value || '';
+
+    if (presetVal === '36500') {
+        return { durationDays: 36500, expiresAt: null };
+    }
+    if (dateVal) {
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const [yy, mm, dd] = dateVal.split('-').map(Number);
+        const picked = new Date(yy, (mm || 1) - 1, dd || 1);
+        const diffDays = Math.min(36500, Math.max(1, Math.round((picked.getTime() - today.getTime()) / (24 * 60 * 60 * 1000))));
+        return { durationDays: diffDays, expiresAt: dateVal };
+    }
+    return { durationDays: Math.min(36500, Math.max(1, parseInt(presetVal, 10) || 30)), expiresAt: null };
+}
+
+function onCustomerDurationPresetChange(prefix) {
+    const { selectId, dateId } = getExpiryPickerIds(prefix);
+    const selectEl = document.getElementById(selectId);
+    const dateEl = document.getElementById(dateId);
+    if (!selectEl || !dateEl) return;
+
+    const val = selectEl.value;
+    if (val === 'custom') {
+        if (!dateEl.value) {
+            const d = new Date();
+            d.setDate(d.getDate() + 1);
+            dateEl.value = formatDateYmdLocal(d);
+        }
+        dateEl.focus();
+    } else if (val === '36500') {
+        dateEl.value = '';
+    } else {
+        const days = parseInt(val, 10) || 30;
+        const d = new Date();
+        d.setDate(d.getDate() + days);
+        dateEl.value = formatDateYmdLocal(d);
+    }
+
+    if (prefix === 'res') updateResellerUserPricePreview();
+}
+
+function onCustomerExpiryDateChange(prefix) {
+    const { selectId, dateId } = getExpiryPickerIds(prefix);
+    const selectEl = document.getElementById(selectId);
+    const dateEl = document.getElementById(dateId);
+    if (!selectEl || !dateEl || !dateEl.value) return;
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const [yy, mm, dd] = dateEl.value.split('-').map(Number);
+    const picked = new Date(yy, (mm || 1) - 1, dd || 1);
+    const diffDays = Math.round((picked.getTime() - today.getTime()) / (24 * 60 * 60 * 1000));
+
+    const matchingOpt = Array.from(selectEl.options).find(o => o.value !== 'custom' && parseInt(o.value, 10) === diffDays);
+    selectEl.value = matchingOpt ? matchingOpt.value : 'custom';
+
+    if (prefix === 'res') updateResellerUserPricePreview();
+}
+
+function initCustomerExpiryPickers() {
+    const todayStr = formatDateYmdLocal(new Date());
+    ['res', 'admin'].forEach(prefix => {
+        const { dateId } = getExpiryPickerIds(prefix);
+        const dateEl = document.getElementById(dateId);
+        if (dateEl) {
+            dateEl.min = todayStr;
+            onCustomerDurationPresetChange(prefix);
+        }
+    });
+}
+
+if (typeof document !== 'undefined') {
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initCustomerExpiryPickers);
+    } else {
+        initCustomerExpiryPickers();
+    }
+}
+
 function updateResellerUserPricePreview() {
     const category = document.getElementById('res-user-category')?.value || 'EXTERNAL CHEAT';
-    const days = document.getElementById('res-user-days')?.value || 30;
+    const { durationDays: days } = getCustomerSelectedExpiry('res');
     const cost = getLKRPriceMock(category, days);
     
     const tag = document.getElementById('res-user-price-tag');
@@ -800,7 +898,7 @@ async function handleResellerCreateUser(e) {
     const username = document.getElementById('res-user-name').value.trim();
     const password = document.getElementById('res-user-pass').value;
     const category = document.getElementById('res-user-category').value;
-    const days = parseInt(document.getElementById('res-user-days').value) || 30;
+    const { durationDays: days, expiresAt: resExpiresAt } = getCustomerSelectedExpiry('res');
 
     const isInternal = category.includes('INTERNAL');
     const appId = isInternal ? 2 : 1;
@@ -812,7 +910,7 @@ async function handleResellerCreateUser(e) {
                 'Content-Type': 'application/json',
                 'Authorization': `Bearer ${authToken}`
             },
-            body: JSON.stringify({ username, password, role: 'user', app_id: appId, duration_days: days, hwid_enabled: true })
+            body: JSON.stringify({ username, password, role: 'user', app_id: appId, duration_days: days, ...(resExpiresAt ? { expires_at: resExpiresAt } : {}), hwid_enabled: true })
         });
         const data = await res.json();
         if (data.success) {
@@ -833,9 +931,12 @@ async function handleResellerCreateUser(e) {
         const users = getMockStorage('users', []);
         const cost = getLKRPriceMock(category, days);
 
-        let exp = new Date();
-        exp.setDate(exp.getDate() + days);
-        const expStr = exp.toISOString().substring(0, 10);
+        let expStr = resExpiresAt ? `${resExpiresAt} 23:59:59` : null;
+        if (!expStr) {
+            const exp = new Date();
+            exp.setDate(exp.getDate() + days);
+            expStr = exp.toISOString().substring(0, 10);
+        }
 
         users.push({
             id: users.length + 1,
@@ -2093,7 +2194,7 @@ async function handleAdminCreateUser(e) {
     const username = document.getElementById('admin-user-name').value.trim();
     const password = document.getElementById('admin-user-pass').value;
     const appId = document.getElementById('admin-user-app').value;
-    const duration_days = document.getElementById('admin-user-days')?.value || 30;
+    const { durationDays: duration_days, expiresAt: adminExpiresAt } = getCustomerSelectedExpiry('admin');
     const hwid_enabled = document.getElementById('admin-user-hwid-lock').checked;
 
     if (!appId) {
@@ -2108,7 +2209,7 @@ async function handleAdminCreateUser(e) {
                 'Content-Type': 'application/json',
                 'Authorization': `Bearer ${authToken}`
             },
-            body: JSON.stringify({ username, password, role: 'user', app_id: appId, duration_days, hwid_enabled })
+            body: JSON.stringify({ username, password, role: 'user', app_id: appId, duration_days, ...(adminExpiresAt ? { expires_at: adminExpiresAt } : {}), hwid_enabled })
         });
         const data = await res.json();
         if (data.success) {
@@ -2130,6 +2231,13 @@ async function handleAdminCreateUser(e) {
         const apps = getMockStorage('apps', DEFAULT_CORE_APPS);
         const appObj = apps.find(a => a.id == appId) || DEFAULT_CORE_APPS[0];
 
+        let mockSubExp = adminExpiresAt ? `${adminExpiresAt} 23:59:59` : null;
+        if (!mockSubExp && duration_days) {
+            const exp = new Date();
+            exp.setDate(exp.getDate() + (parseInt(duration_days, 10) || 30));
+            mockSubExp = exp.toISOString().replace('T', ' ').substring(0, 19);
+        }
+
         users.push({
             id: users.length + 1,
             username,
@@ -2138,7 +2246,7 @@ async function handleAdminCreateUser(e) {
             app_id: appId,
             hwid: null,
             hwid_enabled: hwid_enabled ? 1 : 0,
-            sub_expires_at: null,
+            sub_expires_at: mockSubExp,
             credits: 0,
             due_lkr: 0,
             is_banned: 0,
